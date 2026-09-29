@@ -601,6 +601,10 @@ const REGIONES_CHILE = [
   "Región de Aysén del Gral. Carlos Ibáñez del Campo","Región de Magallanes y de la Antártica Chilena"
 ];
 
+// CEDIS de México. El valor elegido se guarda tal cual en `region_estado` y
+// después se cruza contra las listas de SC del Brain, así que el formato es
+// siempre "CÓDIGO Nombre" con UN solo espacio: los dobles espacios que había
+// en SMX9 y SMX10 rompían esas comparaciones en silencio.
 const ESTADOS_MEXICO = [
   "SMX1 San Jerónimo Tepetlacalco",
   "SMX2 Complejo Industrial Tecnológico/Iztapalapa",
@@ -610,12 +614,13 @@ const ESTADOS_MEXICO = [
   "SMX6 Industrial Tlaxcoapan",
   "SMX7 Cuajimalpa",
   "SMX8 Los Héroes Tecámac / Ojo de agua",
-  "SMX9  Granjas México, Iztacalco",
-  "SMX10  Vallejo",
+  "SMX9 Granjas México, Iztacalco",
+  "SMX10 Vallejo",
   "SMX11 Outlets Punta Norte",
   "STX1 Tlaxcala",
   "SHP1 Pachuca",
   "SCY1 Celaya",
+  "SCQ1 Colima",
   "SLT1 Toluca",
   "SPV1 Puebla",
   "SVR1 Veracruz",
