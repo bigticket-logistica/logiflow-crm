@@ -625,6 +625,8 @@ const ESTADOS_MEXICO = [
   "SPV1 Puebla",
   "SVR1 Veracruz",
   "SVH1 Villahermosa",
+  "SVH2 Villahermosa",
+  "SMD1 Merida",
   "SQR1 Querétaro",
   "SPY1 Playa del Carmen",
 ];
