@@ -5,10 +5,6 @@ const SUPABASE_URL = "https://psvdtgjvognbmxfvqbaa.supabase.co";
 const SUPABASE_KEY = "sb_publishable_RayW0wqgesNI6FYZ6i0CFQ_6YHaHELP";
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const SUPERADMIN_KEY = "PortalTerceros2026";
-// Usuarios del panel admin (correo -> clave). El acceso maestro con SUPERADMIN_KEY sigue vigente.
-const USUARIOS_ADMIN = {
-  "jorge.arellano@bigticket.mx": "jorge.2026",
-};
 const DONB_URL = "https://psvdtgjvognbmxfvqbaa.supabase.co/storage/v1/object/public/assets/Don_B1.jpeg";
 
 const CANALES = {
@@ -86,18 +82,6 @@ function calcClasificacion(score, scoreMax) {
   if (pct >= 40) return "Tibio";
   return "Frío";
 }
-// ─── ENTRADA AL FLUJO COMERCIAL ─────────────────────────────────────────────
-// Caliente y Tibio entran al flujo normal (reciben propuesta).
-// Frío queda en Base Datos Leads para recontacto futuro.
-// Chile queda fuera del flujo automático hasta que exista su proceso propio.
-function entraAlFlujo(clasificacion, pais) {
-  if ((pais || "").trim() === "Chile") return false;
-  return clasificacion === "Caliente" || clasificacion === "Tibio";
-}
-function etapaInicial(clasificacion, pais) {
-  return entraAlFlujo(clasificacion, pais) ? "Propuesta Enviada" : "Base Datos Leads";
-}
-
 function calcScoreRespuestas(vars, respuestas) {
   return vars.reduce((total, v) => {
     const r = respuestas[v.id];
@@ -349,125 +333,19 @@ function ScoreFieldBuilder({ field, onUpdate, onRemove, usedVariables }) {
   );
 }
 
-// ─── ADMIN · Apertura de postulaciones por país ──────────────────────────────
-// Permite cerrar un país (ej. Chile mientras se prepara su flujo) sin desplegar
-// código: el selector del portal deja de aceptar postulaciones de ese país.
-function AdminPaises({ usuario }) {
-  const [rows,setRows]=useState(null);
-  const [guardando,setGuardando]=useState(null);
-  const [msg,setMsg]=useState(null);
-
-  const cargar=async()=>{
-    try{
-      const {data,error}=await sb.from("portal_paises").select("*").order("pais");
-      if(error) throw new Error(error.message);
-      setRows(data||[]);
-    }catch(e){ setMsg({ok:false,t:"No se pudo cargar (¿falta correr paises_bloqueo.sql?): "+e.message}); setRows([]); }
-  };
-  useEffect(()=>{cargar();},[]);
-
-  const cambiar=async(pais,habilitado,mensaje)=>{
-    setGuardando(pais); setMsg(null);
-    try{
-      const {error}=await sb.from("portal_paises")
-        .update({habilitado,mensaje:mensaje||null,actualizado_por:usuario,actualizado_at:new Date().toISOString()})
-        .eq("pais",pais);
-      if(error) throw new Error(error.message);
-      await cargar();
-      setMsg({ok:true,t:habilitado?`✅ ${pais} abierto: ya se pueden postular.`:`🚧 ${pais} cerrado: no se aceptan postulaciones.`});
-    }catch(e){ setMsg({ok:false,t:"No se pudo guardar: "+e.message}); }
-    finally{ setGuardando(null); }
-  };
-
-  if(rows===null) return <div className="empty">Cargando…</div>;
-
-  return (
-    <div>
-      <div className="sec-title" style={{marginBottom:6}}>Apertura de postulaciones por país</div>
-      <div style={{fontSize:12.5,color:"#666",marginBottom:16,lineHeight:1.6}}>
-        Al cerrar un país, su bandera queda marcada como <b>PRÓXIMAMENTE</b> en el portal y nadie puede
-        postular. Los prospectos ven el mensaje que definas aquí. El cambio es inmediato, sin desplegar nada.
-      </div>
-      {rows.map(r=>(
-        <div key={r.pais} className="camp-row" style={{flexDirection:"column",alignItems:"flex-start",gap:10}}>
-          <div style={{display:"flex",width:"100%",alignItems:"center",gap:12}}>
-            <img src={(PAISES[r.pais]||{}).bandera} alt={r.pais} style={{width:38,height:26,objectFit:"cover",borderRadius:3}}/>
-            <div style={{flex:1}}>
-              <div style={{fontSize:14,fontWeight:700,color:"#1a1a1a"}}>{r.pais}</div>
-              <div style={{fontSize:11,color:"#888"}}>
-                {r.habilitado?"Abierto — recibiendo postulaciones":"Cerrado — no se aceptan postulaciones"}
-                {r.actualizado_por?` · último cambio: ${r.actualizado_por}`:""}
-              </div>
-            </div>
-            <span style={{fontSize:10,fontWeight:800,padding:"4px 10px",borderRadius:12,
-              background:r.habilitado?"#e8f5ec":"#fff4e5",color:r.habilitado?"#166534":"#b45309"}}>
-              {r.habilitado?"ABIERTO":"CERRADO"}
-            </span>
-            <button onClick={()=>cambiar(r.pais,!r.habilitado,r.mensaje)} disabled={guardando===r.pais}
-              style={{background:r.habilitado?"#fff":"#166534",color:r.habilitado?"#c0392b":"#fff",
-                border:r.habilitado?"1.5px solid #f0c4c4":"none",borderRadius:8,padding:"9px 14px",
-                fontSize:12.5,fontWeight:700,cursor:"pointer",opacity:guardando===r.pais?0.6:1}}>
-              {guardando===r.pais?"Guardando…":r.habilitado?"🚧 Cerrar":"▶ Abrir"}
-            </button>
-          </div>
-          <div style={{width:"100%"}}>
-            <span className="field-label">Mensaje que verá el prospecto si está cerrado</span>
-            <textarea defaultValue={r.mensaje||""} rows={2}
-              onBlur={e=>{ if(e.target.value!==(r.mensaje||"")) cambiar(r.pais,r.habilitado,e.target.value); }}
-              placeholder="Las postulaciones para este país estarán disponibles próximamente."
-              style={{width:"100%",boxSizing:"border-box",border:"1px solid #e4e7ec",borderRadius:8,padding:"9px 11px",fontSize:13}}/>
-          </div>
-        </div>
-      ))}
-      {msg&&<div style={{marginTop:12,fontSize:13,fontWeight:600,color:msg.ok?"#166534":"#c0392b"}}>{msg.t}</div>}
-    </div>
-  );
-}
-
 function ViewCountry({ onSelect, busqCorreo, setBusqCorreo, busqDoc, setBusqDoc, buscarPostulacion, buscando, errorBusqueda, onAdmin }) {
-  // Estado de apertura por país (tabla portal_paises, editable desde el panel admin).
-  // Si la consulta falla, se asume abierto para no bloquear la captación por un error.
-  const [estadoPaises,setEstadoPaises]=useState({});
-  const [avisoCerrado,setAvisoCerrado]=useState(null);
-  useEffect(()=>{(async()=>{
-    try{
-      const {data}=await sb.from("portal_paises").select("*");
-      const m={}; (data||[]).forEach(r=>{m[r.pais]=r;});
-      setEstadoPaises(m);
-    }catch(e){ /* abierto por defecto */ }
-  })();},[]);
-  const paisAbierto=(k)=>!estadoPaises[k] || estadoPaises[k].habilitado !== false;
   return (
     <div>
       <div className="topbar">
         <span className="logo">Big<span>ticket</span></span>
         <button className="btn-gw" onClick={onAdmin}>Admin ⚙</button>
-        {avisoCerrado&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.55)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:400,padding:20}}
-            onClick={()=>setAvisoCerrado(null)}>
-            <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:14,padding:"24px 26px",maxWidth:420,textAlign:"center"}}>
-              <div style={{fontSize:34,marginBottom:8}}>🚧</div>
-              <div style={{fontSize:16,fontWeight:800,color:"#1a1a1a",marginBottom:8}}>Postulaciones no disponibles</div>
-              <div style={{fontSize:13.5,color:"#555",lineHeight:1.6}}>
-                {avisoCerrado.mensaje||"Las postulaciones para este país estarán disponibles próximamente."}
-              </div>
-              <button onClick={()=>setAvisoCerrado(null)}
-                style={{marginTop:18,width:"100%",background:"#1a3a6b",color:"#fff",border:"none",borderRadius:9,padding:"12px",fontSize:13,fontWeight:700,cursor:"pointer"}}>Entendido</button>
-            </div>
-          </div>
-        )}
       </div>
       <div className="pg" style={{maxWidth:440,paddingTop:48}}>
         <div className="sec-title" style={{textAlign:"center",marginBottom:6}}>Selecciona tu operación</div>
         <div className="sec-sub" style={{textAlign:"center"}}>¿En qué país trabajarás?</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:32}}>
           {Object.entries(PAISES).map(([key,p])=>(
-            <div key={key} className="country-card"
-              onClick={()=>{ if(paisAbierto(key)) onSelect(key); else setAvisoCerrado(estadoPaises[key]); }}
-              style={paisAbierto(key)?undefined:{opacity:.55,cursor:"not-allowed",position:"relative"}}>
-              {!paisAbierto(key)&&(
-                <div style={{position:"absolute",top:8,right:8,background:"#fff4e5",border:"1px solid #fcd9b6",color:"#b45309",borderRadius:6,padding:"2px 7px",fontSize:9,fontWeight:800}}>PRÓXIMAMENTE</div>
-              )}
+            <div key={key} className="country-card" onClick={()=>onSelect(key)}>
               <img src={p.bandera} alt={p.label} style={{width:64,height:44,objectFit:"cover",borderRadius:4,margin:"0 auto 12px",display:"block"}} onError={e=>{e.target.style.display="none";e.target.nextSibling.style.display="block";}}/>
               <span style={{fontSize:40,display:"none",marginBottom:8}}>{p.emoji}</span>
               <div style={{fontSize:15,fontWeight:600,color:"#1a1a1a"}}>{p.label}</div>
@@ -477,8 +355,8 @@ function ViewCountry({ onSelect, busqCorreo, setBusqCorreo, busqDoc, setBusqDoc,
 
         {/* Consultar estado */}
         <div style={{background:"#f8f9fa",border:"1px solid #e4e7ec",borderRadius:14,padding:"20px",marginBottom:16}}>
-          <div style={{fontSize:14,fontWeight:700,color:"#1a1a1a",marginBottom:4}}>🔍 Consultar estado de postulación, cargar y editar documentos e información</div>
-          <div style={{fontSize:12,color:"#888",marginBottom:14}}>Ingresa tu correo y RUT (Chile) o CURP (México). Verás tu avance en el proceso, tus documentos y datos — y podrás reponerlos o corregirlos si fueron observados.</div>
+          <div style={{fontSize:14,fontWeight:700,color:"#1a1a1a",marginBottom:4}}>🔍 Consultar estado de postulación</div>
+          <div style={{fontSize:12,color:"#888",marginBottom:14}}>Ingresa tu correo y RUT (Chile) o CURP (México)</div>
           <div style={{marginBottom:10}}>
             <input value={busqCorreo} onChange={e=>setBusqCorreo(e.target.value)}
               onKeyDown={e=>e.key==="Enter"&&buscarPostulacion()}
@@ -601,10 +479,6 @@ const REGIONES_CHILE = [
   "Región de Aysén del Gral. Carlos Ibáñez del Campo","Región de Magallanes y de la Antártica Chilena"
 ];
 
-// CEDIS de México. El valor elegido se guarda tal cual en `region_estado` y
-// después se cruza contra las listas de SC del Brain, así que el formato es
-// siempre "CÓDIGO Nombre" con UN solo espacio: los dobles espacios que había
-// en SMX9 y SMX10 rompían esas comparaciones en silencio.
 const ESTADOS_MEXICO = [
   "SMX1 San Jerónimo Tepetlacalco",
   "SMX2 Complejo Industrial Tecnológico/Iztapalapa",
@@ -614,61 +488,22 @@ const ESTADOS_MEXICO = [
   "SMX6 Industrial Tlaxcoapan",
   "SMX7 Cuajimalpa",
   "SMX8 Los Héroes Tecámac / Ojo de agua",
-  "SMX9 Granjas México, Iztacalco",
-  "SMX10 Vallejo",
+  "SMX9  Granjas México, Iztacalco",
+  "SMX10  Vallejo",
   "SMX11 Outlets Punta Norte",
+  "SCQ1 Colima",
   "STX1 Tlaxcala",
   "SHP1 Pachuca",
   "SCY1 Celaya",
-  "SCQ1 Colima",
   "SLT1 Toluca",
   "SPV1 Puebla",
   "SVR1 Veracruz",
   "SVH1 Villahermosa",
-  "SVH2 Villahermosa",
-  "SMD1 Merida",
   "SQR1 Querétaro",
   "SPY1 Playa del Carmen",
 ];
 
 const PREFIJOS = { "Chile": "+569", "México": "+521" };
-// Dígitos LOCALES que se piden en cada país (sin el prefijo).
-const LARGO_TEL = { "Chile": 8, "México": 10 };
-
-// El teléfono se escribía libre y entraban formatos que WhatsApp acepta
-// pero nunca entrega: Meta responde "accepted" y descarta en silencio.
-// Aquí el prefijo es fijo (no editable) y solo se teclean los dígitos.
-function TelefonoInput({ pais, valor, onChange, error }) {
-  const pre = PREFIJOS[pais] || "+521";
-  const largo = LARGO_TEL[pais] || 10;
-  // Del valor guardado (prefijo + local) se muestran solo los locales.
-  const soloDigitos = String(valor || "").replace(/\D/g, "");
-  const preDig = pre.replace(/\D/g, "");
-  let local = soloDigitos.startsWith(preDig) ? soloDigitos.slice(preDig.length) : soloDigitos;
-  local = local.slice(-largo);
-  const set = (txt) => {
-    const d = String(txt).replace(/\D/g, "").slice(0, largo);
-    onChange(d ? pre + d : "");
-  };
-  const completo = local.length === largo;
-  return (
-    <>
-      <div style={{ display: "flex", alignItems: "stretch", border: error ? "1.5px solid #ef4444" : "1px solid #e4e7ec",
-        borderRadius: 8, overflow: "hidden", background: error ? "#fff5f5" : "#f8f9fa" }}>
-        <span style={{ display: "flex", alignItems: "center", padding: "10px 12px", background: "#eef2f7",
-          borderRight: "1px solid #e4e7ec", fontSize: 14, fontWeight: 700, color: "#1a3a6b", whiteSpace: "nowrap" }}>{pre}</span>
-        <input value={local} onChange={(e) => set(e.target.value)} inputMode="numeric"
-          placeholder={"0".repeat(largo)} maxLength={largo}
-          style={{ flex: 1, border: "none", outline: "none", background: "transparent",
-            padding: "10px 12px", fontSize: 14, letterSpacing: 1, fontFamily: "monospace" }} />
-        {completo && <span style={{ display: "flex", alignItems: "center", paddingRight: 12, color: "#16a34a", fontWeight: 800 }}>✓</span>}
-      </div>
-      <div style={{ fontSize: 11, color: local && !completo ? "#b45309" : "#98a2b3", marginTop: 4 }}>
-        {local.length}/{largo} dígitos · sin el {pre}, solo tu número
-      </div>
-    </>
-  );
-}
 
 function ViewForm({ camp, canal, op, onBack, onSuccess }) {
   const [form,setForm]=useState({nombre:"",empresa:"",rut:"",telefono:PREFIJOS[op]||"+569",email:"",fuente_contacto:"",pais_form:op||"Chile",region_estado:"",url_vehiculo:""});
@@ -700,15 +535,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
   function validarCampos() {
     const errs={};
     if(!form.nombre.trim())          errs.nombre="Campo obligatorio";
-    {
-      const paisTel = isLibre ? form.pais_form : op;
-      const largoTel = LARGO_TEL[paisTel] || 10;
-      const preDig = (PREFIJOS[paisTel] || "+521").replace(/\D/g, "");
-      const dig = String(form.telefono || "").replace(/\D/g, "");
-      const localTel = dig.startsWith(preDig) ? dig.slice(preDig.length) : dig;
-      if (!localTel) errs.telefono = "Campo obligatorio";
-      else if (localTel.length !== largoTel) errs.telefono = `Deben ser ${largoTel} dígitos (van ${localTel.length})`;
-    }
+    if(!form.telefono.trim()||form.telefono===PREFIJOS[form.pais_form]||form.telefono===PREFIJOS[op]) errs.telefono="Campo obligatorio";
     if(!form.email.trim())           errs.email="Campo obligatorio";
     if(!form.region_estado)          errs.region_estado="Campo obligatorio";
     if(!form.fuente_contacto)        errs.fuente_contacto="Campo obligatorio";
@@ -759,7 +586,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
         pais: op,
         score,
         clasificacion,
-        etapa: etapaInicial(clasificacion, op),
+        etapa: clasificacion==="Caliente"?"Propuesta Enviada":"Base Datos Leads",
         origen: isLibre?"Postulación libre":`Campaña: ${camp?.nombre||""}`,
         campana_id: camp?.id||null,
         campana_nombre: camp?.nombre||null,
@@ -776,7 +603,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
         nombre:form.nombre,empresa:form.empresa||null,telefono:form.telefono,email:form.email||null,
         rut: (form.pais_form||op)==='México' ? null : (form.rut||null),
         curp: (form.pais_form||op)==='México' ? (form.rut||null) : null,
-        canal,pais:form.pais_form||op,score,clasificacion,etapa:etapaInicial(clasificacion, form.pais_form||op),
+        canal,pais:form.pais_form||op,score,clasificacion,etapa:clasificacion==="Caliente"?"Propuesta Enviada":"Base Datos Leads",
         origen:isLibre?"Postulación libre":`Campaña: ${camp?.nombre||""}`,
         campana_id:camp?.id||null,fuente_contacto:form.fuente_contacto||null,
         tipo_postulacion:isLibre?"libre":"campaña",
@@ -893,7 +720,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
       }
 
       // 3. Si es caliente, notificar a N8N para enviar WhatsApp de propuesta
-      if(entraAlFlujo(clasificacion, form.pais_form||op)&&lead.id){
+      if(clasificacion==="Caliente"&&lead.id){
         try {
           await fetch("https://bigticket2026.app.n8n.cloud/webhook/propuesta-enviada", {
             method: "POST", mode: "no-cors",
@@ -1018,8 +845,8 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
               </div>
               <div className={`field-row${errores.telefono?" campo-error":""}`}>
                 <span className="field-label">Teléfono WhatsApp *</span>
-                <TelefonoInput pais={op} valor={form.telefono} error={!!errores.telefono}
-                  onChange={v=>{setForm({...form,telefono:v});setErrores(p=>({...p,telefono:""}));}} />
+                <input value={form.telefono} onChange={e=>{setForm({...form,telefono:e.target.value});setErrores(p=>({...p,telefono:""}));}}
+                  placeholder={op==="México"?"+521 ...":"+569 ..."}/>
                 {errores.telefono&&<div className="error-msg">{errores.telefono}</div>}
               </div>
             </div>
@@ -1030,8 +857,8 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
             <div className="two-col">
               <div className={`field-row${errores.telefono?" campo-error":""}`}>
                 <span className="field-label">Teléfono WhatsApp *</span>
-                <TelefonoInput pais={form.pais_form} valor={form.telefono} error={!!errores.telefono}
-                  onChange={v=>{setForm({...form,telefono:v});setErrores(p=>({...p,telefono:""}));}} />
+                <input value={form.telefono} onChange={e=>{setForm({...form,telefono:e.target.value});setErrores(p=>({...p,telefono:""}));}}
+                  placeholder={form.pais_form==="México"?"+521 ...":"+569 ..."}/>
                 {errores.telefono&&<div className="error-msg">{errores.telefono}</div>}
               </div>
               <div className="field-row">
@@ -1086,22 +913,20 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
               <div className={`field-row${errores.vehiculo?" campo-error":""}`}><span className="field-label">Tipo de vehículo *</span>
                 <select value={respuestas.vehiculo||""} onChange={e=>{
                   const tv=e.target.value;
-                  const volAuto="1,9 m³"; const volSmall="2,3 - 5,4 m³"; const volLarge="5,5 - 12,9 m³";
-                  const volAuto_v="1,9"; const volSmall_v="2,3 - 5,4"; const volLarge_v="5,5 - 12,9";
-                  const autoVol=tv==="Auto"?volAuto_v:tv==="Small Van"?volSmall_v:tv==="Large Van"?volLarge_v:"";
+                  const autoVol=VOL_VEHICULO[tv]||"";
                   setRespuestas({...respuestas,vehiculo:tv,volumen:autoVol});
                   setErrores(p=>({...p,vehiculo:""}));
                 }}>
                   <option value="">-- Seleccionar --</option>
-                  {["Auto","Small Van","Large Van"].map(v=><option key={v}>{v}</option>)}
+                  {VEHICULOS_BASE.map(v=><option key={v}>{v}</option>)}
                 </select>
                 {errores.vehiculo&&<div className="error-msg">{errores.vehiculo}</div>}
               </div>
               <div className="field-row"><span className="field-label">Volumen (m³)</span>
                 <input value={respuestas.volumen||""} onChange={e=>setRespuestas({...respuestas,volumen:e.target.value})}
-                  placeholder={respuestas.vehiculo==="Auto"?"1,9 m³":respuestas.vehiculo==="Small Van"?"2,3 - 5,4 m³":respuestas.vehiculo==="Large Van"?"5,5 - 12,9 m³":"Se autocompleta al elegir vehículo"}/>
+                  placeholder={VOL_VEHICULO[respuestas.vehiculo]?VOL_VEHICULO[respuestas.vehiculo]+" m³":"Se autocompleta al elegir vehículo"}/>
                 <span style={{fontSize:11,color:"#888",marginTop:3,display:"block"}}>
-                  {respuestas.vehiculo==="Auto"?"Auto: 1,9 m³":respuestas.vehiculo==="Small Van"?"Small Van: 2,3 a 5,4 m³":respuestas.vehiculo==="Large Van"?"Large Van: 5,5 a 12,9 m³":""}
+                  {VOL_VEHICULO[respuestas.vehiculo]?`${respuestas.vehiculo}: ${VOL_VEHICULO[respuestas.vehiculo]} m³`:""}
                 </span>
               </div>
             </div>
@@ -1461,183 +1286,11 @@ function ViewSuccess({ pais, onVolver }) {
   );
 }
 
-
-// ─── Mi proceso de Certificación (Kanban MX): estado, documentos y datos editables ───
-const CERT_ETAPAS_ORDEN = ["recepcion","llamada_supervisor","prevalidacion_biggy","validacion_meli","validacion_nubarium","entrevista_operaciones","solicitud_alta","firma_contrato"];
-const CERT_ETAPAS_LABEL = {
-  recepcion:"Recepción documental", llamada_supervisor:"Llamada del supervisor", prevalidacion_biggy:"Pre-validación Biggy",
-  validacion_meli:"Validación Mercado Libre", validacion_nubarium:"Validación Nubarium", entrevista_operaciones:"Entrevista de operaciones",
-  solicitud_alta:"Solicitud de alta", firma_contrato:"Firma de contrato", aceptado:"✅ Aceptado", rechazado:"❌ No continuado",
-};
-const CERT_DOCS = [
-  { k:"url_ine", l:"INE (frente)" }, { k:"url_ine_2", l:"INE (reverso)" },
-  { k:"url_curp", l:"CURP" }, { k:"url_rfc", l:"Constancia RFC" }, { k:"url_licencia", l:"Licencia de conducir" },
-];
-const CERT_CAMPOS_EDIT = [
-  { k:"nombre", l:"Nombre completo" }, { k:"telefono", l:"Teléfono" },
-  { k:"rfc", l:"RFC", mono:true }, { k:"ine", l:"No. INE / Clave elector", mono:true },
-  { k:"licencia", l:"No. Licencia", mono:true }, { k:"puesto", l:"Puesto" },
-];
-
-function SeccionCertificacion({ cert: certInicial }) {
-  const [cert,setCert]=useState(certInicial);
-  const [form,setForm]=useState(()=>Object.fromEntries(CERT_CAMPOS_EDIT.map(c=>[c.k,certInicial[c.k]||""])));
-  const [subiendo,setSubiendo]=useState(null);
-  const [guardando,setGuardando]=useState(false);
-  const [msg,setMsg]=useState("");
-
-  // Registra el cambio y enciende el warning en la tarjeta del Kanban del Brain
-  const registrarCambios = async (entradas, patchExtra={}) => {
-    const log=[...(cert.cambios_prospecto||[]), ...entradas.map(e=>({...e, at:new Date().toISOString()}))];
-    const patch={...patchExtra, cambios_prospecto:log, cambios_pendientes:true};
-    const {error}=await sb.from("certificaciones_mx").update(patch).eq("id",cert.id);
-    if(error) throw new Error(error.message);
-    setCert(c=>({...c,...patch}));
-  };
-
-  const reemplazarDoc = async (d, file) => {
-    if(!file) return;
-    setSubiendo(d.k); setMsg("");
-    try{
-      const url=await subirDocumento(file, cert.id, d.k.replace("url_",""));
-      if(!url) throw new Error("no se pudo subir el archivo");
-      await registrarCambios([{tipo:"documento",campo:d.l,accion:cert[d.k]?"reemplazado":"cargado"}],{[d.k]:url});
-      setMsg(`✅ ${d.l} actualizado. El equipo de certificación fue notificado.`);
-    }catch(e){ setMsg("⚠️ No se pudo actualizar: "+e.message); }
-    finally{ setSubiendo(null); }
-  };
-
-  const eliminarDoc = async (d) => {
-    if(!cert[d.k]) return;
-    if(!confirm(`¿Eliminar ${d.l}? Deberás cargar uno nuevo para continuar tu proceso.`)) return;
-    setSubiendo(d.k); setMsg("");
-    try{
-      await registrarCambios([{tipo:"documento",campo:d.l,accion:"eliminado"}],{[d.k]:""});
-      setMsg(`🗑 ${d.l} eliminado. Recuerda cargar el documento corregido.`);
-    }catch(e){ setMsg("⚠️ No se pudo eliminar: "+e.message); }
-    finally{ setSubiendo(null); }
-  };
-
-  const guardarDatos = async () => {
-    const cambios=CERT_CAMPOS_EDIT
-      .filter(c=>String(form[c.k]||"").trim()!==String(cert[c.k]||"").trim())
-      .map(c=>({tipo:"dato",campo:c.l,antes:cert[c.k]||"—",despues:String(form[c.k]).trim(),k:c.k}));
-    if(!cambios.length){ setMsg("ℹ️ No hay cambios nuevos por guardar — lo que modificaste antes ya fue enviado al equipo (mira el registro de abajo)."); return; }
-    setGuardando(true); setMsg("");
-    try{
-      const patch=Object.fromEntries(cambios.map(c=>[c.k, c.despues]));
-      await registrarCambios(cambios.map(({k,...resto})=>resto), patch);
-      setForm(f=>({...f,...patch}));
-      setMsg("✅ Datos actualizados. El equipo de certificación revisará tus cambios.");
-    }catch(e){ setMsg("⚠️ No se pudo guardar: "+e.message); }
-    finally{ setGuardando(false); }
-  };
-
-  const etapa=cert.etapa_kanban||"recepcion";
-  const idx=CERT_ETAPAS_ORDEN.indexOf(etapa);
-  const esFinal=etapa==="aceptado"||etapa==="rechazado";
-  const editable=etapa!=="aceptado";
-  // Cambios escritos pero aún no guardados (contador vivo del botón)
-  const pendientesForm=CERT_CAMPOS_EDIT.filter(c=>String(form[c.k]||"").trim()!==String(cert[c.k]||"").trim()).length;
-  const fmtFH=(x)=>x?new Date(x).toLocaleString("es-MX",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}):"";
-
-  return (
-    <div style={{background:"#fff",borderRadius:16,border:"0.5px solid #e4e7ec",padding:"20px 24px",marginBottom:16}}>
-      <div style={{fontSize:11,color:"#888",fontWeight:700,letterSpacing:1,textTransform:"uppercase",marginBottom:12}}>🚚 Mi proceso de certificación</div>
-
-      <div style={{display:"inline-flex",alignItems:"center",gap:8,background:esFinal?(etapa==="aceptado"?"#e8f5ec":"#fbeaea"):"#eef2ff",border:"1px solid "+(esFinal?(etapa==="aceptado"?"#b7e0c2":"#f0c4c4"):"#c7d7f9"),borderRadius:20,padding:"7px 16px",marginBottom:10}}>
-        <span style={{fontSize:13.5,fontWeight:800,color:esFinal?(etapa==="aceptado"?"#166534":"#c0392b"):"#1a3a6b"}}>
-          {CERT_ETAPAS_LABEL[etapa]||etapa}{!esFinal&&idx>=0?` · etapa ${idx+1} de 8`:""}
-        </span>
-      </div>
-      {!esFinal&&idx>=0&&(
-        <div style={{display:"flex",gap:4,marginBottom:14}}>
-          {CERT_ETAPAS_ORDEN.map((e,i)=>(
-            <div key={e} title={CERT_ETAPAS_LABEL[e]} style={{flex:1,height:6,borderRadius:3,background:i<=idx?"#F47B20":"#e9edf3"}}/>
-          ))}
-        </div>
-      )}
-
-      <div style={{fontSize:11,color:"#888",fontWeight:700,letterSpacing:1,textTransform:"uppercase",margin:"14px 0 8px"}}>Mis documentos</div>
-      {CERT_DOCS.map(d=>(
-        <div key={d.k} style={{display:"flex",alignItems:"center",gap:8,padding:"9px 0",borderBottom:"1px solid #f0f2f5",flexWrap:"wrap"}}>
-          <span style={{flex:1,minWidth:150,fontSize:13,fontWeight:600,color:"#1a1a1a"}}>{d.l}</span>
-          {cert[d.k]?(
-            <>
-              <a href={cert[d.k]} target="_blank" rel="noreferrer" style={{fontSize:12.5,fontWeight:700,color:"#1a3a6b"}}>Ver</a>
-              {editable&&<label style={{fontSize:12.5,fontWeight:700,color:"#F47B20",cursor:"pointer"}}>
-                {subiendo===d.k?"Subiendo…":"Reemplazar"}
-                <input type="file" accept="image/*,.pdf" style={{display:"none"}} onChange={e=>reemplazarDoc(d,e.target.files[0])}/>
-              </label>}
-              {editable&&<button onClick={()=>eliminarDoc(d)} style={{background:"none",border:"none",color:"#c0392b",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"'Geist',sans-serif"}}>Eliminar</button>}
-            </>
-          ):(
-            editable?<label style={{fontSize:12.5,fontWeight:700,color:"#fff",background:"#F47B20",borderRadius:8,padding:"7px 14px",cursor:"pointer"}}>
-              {subiendo===d.k?"Subiendo…":"📎 Cargar"}
-              <input type="file" accept="image/*,.pdf" style={{display:"none"}} onChange={e=>reemplazarDoc(d,e.target.files[0])}/>
-            </label>:<span style={{fontSize:12,color:"#aaa"}}>—</span>
-          )}
-        </div>
-      ))}
-
-      {editable&&(
-        <>
-          <div style={{fontSize:11,color:"#888",fontWeight:700,letterSpacing:1,textTransform:"uppercase",margin:"16px 0 8px"}}>Mis datos</div>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>
-            {CERT_CAMPOS_EDIT.map(c=>(
-              <div key={c.k}>
-                <div style={{fontSize:10.5,fontWeight:700,color:"#888",marginBottom:3}}>{c.l}</div>
-                <input value={form[c.k]} onChange={e=>setForm(f=>({...f,[c.k]:c.mono?e.target.value.toUpperCase():e.target.value}))}
-                  style={{width:"100%",boxSizing:"border-box",padding:"9px 12px",borderRadius:8,border:"1px solid #e4e7ec",fontSize:13,background:"#fff",fontFamily:c.mono?"monospace":"'Geist',sans-serif"}}/>
-              </div>
-            ))}
-          </div>
-          <div style={{fontSize:11,color:"#999",marginTop:8}}>El correo y la CURP no se pueden modificar — identifican tu proceso. Si tienen un error, contáctanos.</div>
-          <button onClick={guardarDatos} disabled={guardando}
-            style={{width:"100%",marginTop:12,background:pendientesForm?"#1a3a6b":"#8ea3c4",color:"#fff",border:"none",borderRadius:10,padding:"12px",fontSize:13.5,fontWeight:700,cursor:"pointer",opacity:guardando?0.6:1,fontFamily:"'Geist',sans-serif"}}>
-            {guardando?"Guardando…":pendientesForm?`💾 Guardar mis cambios (${pendientesForm})`:"💾 Guardar mis cambios"}
-          </button>
-        </>
-      )}
-      {msg&&<div style={{marginTop:10,fontSize:12.5,fontWeight:600,color:msg.startsWith("⚠️")?"#c0392b":msg.startsWith("ℹ️")?"#667085":"#166534"}}>{msg}</div>}
-
-      {/* Registro de cambios YA enviados al equipo — la "marca" de que quedaron registrados */}
-      {(cert.cambios_prospecto||[]).length>0&&(
-        <div style={{marginTop:14,background:"#f8f9fb",border:"1px solid #eef0f4",borderRadius:10,padding:"10px 14px"}}>
-          <div style={{fontSize:10.5,fontWeight:800,color:"#667085",textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>🕓 Cambios enviados al equipo BigTicket</div>
-          {[...cert.cambios_prospecto].slice(-6).reverse().map((c,i)=>(
-            c.tipo==="revision"
-              ?<div key={i} style={{fontSize:12,color:"#166534",padding:"3px 0",fontWeight:700}}>✅ <b>{fmtFH(c.at)}</b> · Cambios leídos y revisados por el analista BigTicket</div>
-              :<div key={i} style={{fontSize:12,color:"#555",padding:"3px 0"}}>
-                <b>{fmtFH(c.at)}</b> · {c.tipo==="documento"?"📎":"✏️"} {c.campo}: {c.accion||`"${c.antes}" → "${c.despues}"`} <span style={{color:"#166534",fontWeight:700}}>✓ registrado</span>
-              </div>
-          ))}
-          <div style={{fontSize:11.5,fontWeight:800,marginTop:8,color:cert.cambios_pendientes?"#b45309":"#166534"}}>
-            {cert.cambios_pendientes?"⏳ Pendientes de revisión por el analista":"✓ Al día — el analista revisó tus últimos cambios"}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ViewPostulacion({ data, onVolver }) {
   const {lead,historial}=data;
-  const cert=data.cert||null;
-  if(!lead&&cert){
-    return(
-      <div>
-        <div className="topbar"><span className="logo">Big<span>ticket</span></span></div>
-        <div style={{maxWidth:480,margin:"0 auto",padding:"20px 16px"}}>
-          <button onClick={onVolver} style={{background:"none",border:"none",color:"#888",fontSize:13,cursor:"pointer",marginBottom:16}}>← Volver</button>
-          <SeccionCertificacion cert={cert}/>
-        </div>
-      </div>
-    );
-  }
-  const ETAPA_COLOR={"Nuevo Lead":"#3B82F6","Nuevo":"#3B82F6","Contactado":"#8B5CF6","Reunión Agendada":"#F59E0B","Propuesta Enviada":"#F97316","Negociación":"#EC4899","Propuesta Aceptada":"#10B981","Propuesta Rechazada":"#EF4444","Contrato Firmado":"#10B981","Base Datos Leads":"#6B7280","Ganado":"#10B981","Perdido":"#EF4444","Cambios leídos y revisados por el analista":"#b45309"};
-  const ETAPA_ICON={"Nuevo Lead":"🎯","Nuevo":"🎯","Contactado":"📞","Reunión Agendada":"📅","Propuesta Enviada":"📄","Negociación":"🤝","Propuesta Aceptada":"✅","Propuesta Rechazada":"❌","Contrato Firmado":"📝","Base Datos Leads":"🗃️","Ganado":"✅","Perdido":"❌","Cambios leídos y revisados por el analista":"⚠️"};
-  const ETAPA_DISPLAY={"Proceso Interno de Certificaciones":"En certificación","Stand By Certificaciones":"En espera de asignación","Entrevistas y Validaciones":"En certificación","Postulante Aprobado":"Aprobado","Postulante No Calificado":"No Calificado","Onboarding Pendiente":"Onboarding Pendiente","Contrato No Firmado":"Contrato No Firmado"};
+  const ETAPA_COLOR={"Nuevo Lead":"#3B82F6","Nuevo":"#3B82F6","Contactado":"#8B5CF6","Reunión Agendada":"#F59E0B","Propuesta Enviada":"#F97316","Negociación":"#EC4899","Propuesta Aceptada":"#10B981","Propuesta Rechazada":"#EF4444","Contrato Firmado":"#10B981","Base Datos Leads":"#6B7280","Ganado":"#10B981","Perdido":"#EF4444"};
+  const ETAPA_ICON={"Nuevo Lead":"🎯","Nuevo":"🎯","Contactado":"📞","Reunión Agendada":"📅","Propuesta Enviada":"📄","Negociación":"🤝","Propuesta Aceptada":"✅","Propuesta Rechazada":"❌","Contrato Firmado":"📝","Base Datos Leads":"🗃️","Ganado":"✅","Perdido":"❌"};
+  const ETAPA_DISPLAY={"Entrevistas y Validaciones":"Validaciones","Postulante Aprobado":"Aprobado","Postulante No Calificado":"No Calificado","Onboarding Pendiente":"Onboarding Pendiente","Contrato No Firmado":"Contrato No Firmado"};
   const etapaLabel=(e)=>ETAPA_DISPLAY[e]||e;
   const etapaColor=ETAPA_COLOR[lead.etapa]||"#888";
   // Construir historial completo incluyendo etapa inicial
@@ -1661,7 +1314,6 @@ function ViewPostulacion({ data, onVolver }) {
             <span style={{fontSize:13,fontWeight:700,color:etapaColor}}>{lead.etapa||"En revisión"}</span>
           </div>
         </div>
-        {cert&&<SeccionCertificacion cert={cert}/>}
         <div style={{background:"#fff",borderRadius:16,border:"0.5px solid #e4e7ec",padding:"20px 24px",marginBottom:16}}>
           <div style={{fontSize:11,color:"#888",fontWeight:700,letterSpacing:1,textTransform:"uppercase",marginBottom:16}}>Datos de tu postulación</div>
           {[["📅","Postulado el",new Date(lead.created_at).toLocaleDateString("es-CL",{day:"2-digit",month:"long",year:"numeric"})],["📋","Campaña",lead.origen],["📍","País",lead.pais],["📞","Teléfono",lead.telefono],["📧","Correo",lead.email]].filter(([,,v])=>v).map(([icon,k,v])=>(
@@ -1690,23 +1342,12 @@ function ViewPostulacion({ data, onVolver }) {
 }
 
 function AdminLogin({ onSuccess, onClose }) {
-  const [correo,setCorreo]=useState("");
   const [clave,setClave]=useState("");
   const [error,setError]=useState("");
   const [show,setShow]=useState(false);
   function login() {
-    const email=correo.trim().toLowerCase();
-    if(clave===SUPERADMIN_KEY){
-      sessionStorage.setItem("admin_auth","1");
-      sessionStorage.setItem("admin_user","superadmin");
-      onSuccess();
-    } else if(USUARIOS_ADMIN[email] && USUARIOS_ADMIN[email]===clave){
-      sessionStorage.setItem("admin_auth","1");
-      sessionStorage.setItem("admin_user",email);
-      onSuccess();
-    } else {
-      setError("Correo o clave incorrectos.");setClave("");
-    }
+    if(clave===SUPERADMIN_KEY){sessionStorage.setItem("admin_auth","1");onSuccess();}
+    else{setError("Clave incorrecta.");setClave("");}
   }
   return (
     <div className="login-wrap">
@@ -1721,13 +1362,9 @@ function AdminLogin({ onSuccess, onClose }) {
         <div style={{fontSize:13,color:"#888",textAlign:"center",marginBottom:24}}>Solo para personal autorizado Bigticket</div>
         {error&&<div className="login-error">{error}</div>}
         <div className="field-row">
-          <span className="field-label">Correo</span>
-          <input type="email" value={correo} onChange={e=>{setCorreo(e.target.value);setError("");}} onKeyDown={e=>e.key==="Enter"&&login()} placeholder="tucorreo@bigticket.mx" autoFocus/>
-        </div>
-        <div className="field-row">
           <span className="field-label">Clave de acceso</span>
           <div className="input-wrap">
-            <input type={show?"text":"password"} value={clave} onChange={e=>{setClave(e.target.value);setError("");}} onKeyDown={e=>e.key==="Enter"&&login()} placeholder="Ingresa tu clave"/>
+            <input type={show?"text":"password"} value={clave} onChange={e=>{setClave(e.target.value);setError("");}} onKeyDown={e=>e.key==="Enter"&&login()} placeholder="Ingresa tu clave" autoFocus/>
             <button className="eye-btn" onClick={()=>setShow(!show)}>{show?"🙈":"👁"}</button>
           </div>
         </div>
@@ -1740,13 +1377,14 @@ function AdminLogin({ onSuccess, onClose }) {
   );
 }
 
-function AdminPanel({ onClose, onLogout, campaigns, setCampaigns }) {
+function AdminPanel({ onClose, campaigns, setCampaigns }) {
   const [tab,setTab]=useState("camps");
   const [postulaciones,setPostulaciones]=useState([]);
   const [loadingPost,setLoadingPost]=useState(false);
   const [uploadingId,setUploadingId]=useState(null);
   const [editandoPropuesta,setEditandoPropuesta]=useState(null); // campana completa
   const [previewPropuesta,setPreviewPropuesta]=useState(null); // campana completa
+  const [catOtraEP,setCatOtraEP]=useState("");
   const [editandoCampana,setEditandoCampana]=useState(null);
   const [verScoring,setVerScoring]=useState(null);
 
@@ -1842,6 +1480,21 @@ function AdminPanel({ onClose, onLogout, campaigns, setCampaigns }) {
   };
 
   const updEP = (k,v) => setEditandoPropuesta(p=>({...p,[k]:v}));
+  const agregarCategoriaEP = (nombre) => {
+    const n=(nombre||"").trim();
+    if(!n) return;
+    setEditandoPropuesta(p=>{
+      const t=p.propuesta_tarifas||[];
+      if(t.some(x=>(x.categoria||"").toLowerCase()===n.toLowerCase())) return p;
+      return {...p,propuesta_tarifas:[...t,tarifaVacia(n)]};
+    });
+    setCatOtraEP("");
+  };
+  const quitarCategoriaEP = (ci) => {
+    const cat=(editandoPropuesta.propuesta_tarifas||[])[ci];
+    if(!confirm(`¿Quitar la categoría "${cat?.categoria||""}" de las tarifas?`)) return;
+    setEditandoPropuesta(p=>({...p,propuesta_tarifas:(p.propuesta_tarifas||[]).filter((_,i)=>i!==ci)}));
+  };
   const updTarifaEP = (ci,tramo,val) => setEditandoPropuesta(p=>{
     const t=[...p.propuesta_tarifas];
     t[ci]={...t[ci],tramos:{...t[ci].tramos,[tramo]:val}};
@@ -2132,6 +1785,7 @@ function AdminPanel({ onClose, onLogout, campaigns, setCampaigns }) {
                       <tr style={{background:"#1a3a6b",color:"#fff"}}>
                         <th style={{padding:"8px 12px",textAlign:"left"}}>Categoría</th>
                         {TRAMOS.map(t=><th key={t} style={{padding:"8px 10px",textAlign:"center"}}>{t} km</th>)}
+                        <th style={{width:34}}></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2144,10 +1798,23 @@ function AdminPanel({ onClose, onLogout, campaigns, setCampaigns }) {
                                 placeholder="$0" style={{width:"100%",padding:"5px 6px",border:"0.5px solid #d0d5dd",borderRadius:6,fontSize:12,textAlign:"center"}}/>
                             </td>
                           ))}
+                          <td style={{padding:4,textAlign:"center"}}>
+                            <button type="button" title="Quitar categoría" onClick={()=>quitarCategoriaEP(ci)}
+                              style={{background:"none",border:"none",color:"#c0392b",cursor:"pointer",fontSize:14}}>✕</button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <datalist id="cat-vehiculos-ep">
+                  {VEHICULOS_BASE.filter(x=>!(editandoPropuesta.propuesta_tarifas||[]).some(t=>(t.categoria||"").toLowerCase()===x.toLowerCase())).map(x=><option key={x} value={x}/>)}
+                </datalist>
+                <div style={{display:"flex",gap:6,marginTop:8}}>
+                  <input list="cat-vehiculos-ep" value={catOtraEP} onChange={e=>setCatOtraEP(e.target.value)}
+                    onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();agregarCategoriaEP(catOtraEP);}}}
+                    placeholder="Agregar categoría (ej: Extra Large Van o escribe otra)" style={{flex:1}}/>
+                  <button type="button" className="add-opt-btn" onClick={()=>agregarCategoriaEP(catOtraEP)} style={{whiteSpace:"nowrap",padding:"0 12px"}}>+ Agregar categoría</button>
                 </div>
               </div>
               <div className="field-row"><span className="field-label">Tarifa auxiliar diario</span><input value={editandoPropuesta.propuesta_auxiliar||""} onChange={e=>updEP("propuesta_auxiliar",e.target.value)} placeholder="$300 MXN por día"/></div>
@@ -2193,18 +1860,14 @@ function AdminPanel({ onClose, onLogout, campaigns, setCampaigns }) {
           <div style={{color:"#fff",fontSize:15,fontWeight:600}}>Panel administrador</div>
           <div style={{color:"#aac3e8",fontSize:12}}>Bigticket — Gestión de campañas</div>
         </div>
-        <div style={{display:"flex",alignItems:"center",gap:8}}>
-          <button className="btn-gw" onClick={onClose}>Ver portal →</button>
-          <button className="btn-gw" onClick={onLogout} style={{borderColor:"rgba(255,150,150,0.45)",color:"#ffd7d7"}}>Salir</button>
-        </div>
+        <button className="btn-gw" onClick={onClose}>Ver portal →</button>
       </div>
       <div className="admin-nav">
-        {[["camps","Campañas"],["paises","🌎 Países"],["nueva","Nueva campaña"],["postulaciones","Postulaciones"],["vehiculos","🚗 Vehículos"],["canales","Canales"],["centros_mx","Centros México"],["biggy","🤖 Biggy"],["feedback","📋 Feedback"]].map(([k,l])=>(
+        {[["camps","Campañas"],["nueva","Nueva campaña"],["postulaciones","Postulaciones"],["vehiculos","🚗 Vehículos"],["canales","Canales"],["centros_mx","Centros México"],["biggy","🤖 Biggy"],["feedback","📋 Feedback"]].map(([k,l])=>(
           <button key={k} className={`nav-btn ${tab===k?"active":""}`} onClick={()=>setTab(k)}>{l}</button>
         ))}
       </div>
       <div className="pg">
-        {tab==="paises"&&<AdminPaises usuario={sessionStorage.getItem("admin_user")||""}/>}
         {tab==="camps"&&(
           <div>
             <div className="sec-title" style={{marginBottom:16}}>Campañas creadas</div>
@@ -2978,7 +2641,7 @@ function CentrosMxAdmin() {
     "SMX3 Lomas de Santo Domingo Reacomodo","SMX4 Bondojito","SMX5 Iztapalapa",
     "SMX6 Industrial Tlaxcoapan","SMX7 Cuajimalpa","SMX8 Los Héroes Tecámac / Ojo de agua",
     "SMX9  Granjas México, Iztacalco","SMX10  Vallejo","SMX11 Outlets Punta Norte",
-    "STX1 Tlaxcala","SHP1 Pachuca","SCY1 Celaya","SLT1 Toluca",
+    "SCQ1 Colima","STX1 Tlaxcala","SHP1 Pachuca","SCY1 Celaya","SLT1 Toluca",
     "SPV1 Puebla","SVR1 Veracruz","SVH1 Villahermosa","SQR1 Querétaro",
   ];
   const [centros,setCentros]=useState(()=>{
@@ -3031,6 +2694,12 @@ function CentrosMxAdmin() {
   );
 }
 
+// ─── Tipos de vehículo (base) + volumen de referencia ─────────────────────────
+// Los tipos que no están aquí se pueden escribir a mano en la campaña.
+const VEHICULOS_BASE = ["Auto","Small Van","Large Van","Extra Large Van"];
+const VOL_VEHICULO = {"Auto":"1,9","Small Van":"2,3 - 5,4","Large Van":"5,5 - 12,9","Extra Large Van":"13+"};
+const tarifaVacia = (categoria) => ({categoria,tramos:{"0-100":"","101-150":"","151-200":"","201-250":"","251+":""}});
+
 function newField() {
   return {_id:Date.now()+Math.random(),variable:"",tipo:"sino",pregunta:"",opciones:[{valor:"si",puntos:10}]};
 }
@@ -3056,8 +2725,35 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
   const [scoreFields,setScoreFields]=useState([newField()]);
   const [saving,setSaving]=useState(false);
   const [stepActual,setStepActual]=useState(0);
+  const [vehOtro,setVehOtro]=useState("");
+  const [catOtra,setCatOtra]=useState("");
 
   function upd(k,v){setF(prev=>({...prev,[k]:v}));}
+
+  // Cambia la lista de vehículos y recalcula el volumen (los tipos escritos a mano no tienen volumen fijo)
+  function cambiarVehiculos(next){
+    const vols=next.map(x=>VOL_VEHICULO[x]).filter(Boolean).map(v=>v+" m³");
+    setF(prev=>({...prev,vehiculos:next,volumen_m3:vols.join(" / ")}));
+  }
+  function agregarVehiculoOtro(){
+    const n=vehOtro.trim();
+    if(!n) return;
+    const existe=[...VEHICULOS_BASE,...f.vehiculos].find(x=>x.toLowerCase()===n.toLowerCase());
+    if(existe){ if(!f.vehiculos.includes(existe)) cambiarVehiculos([...f.vehiculos,existe]); }
+    else cambiarVehiculos([...f.vehiculos,n]);
+    setVehOtro("");
+  }
+  // Categorías de la tabla de tarifas
+  function agregarCategoria(nombre){
+    const n=(nombre||"").trim();
+    if(!n) return;
+    setPropuesta(prev=>prev.tarifas.some(t=>t.categoria.toLowerCase()===n.toLowerCase())?prev:{...prev,tarifas:[...prev.tarifas,tarifaVacia(n)]});
+    setCatOtra("");
+  }
+  function quitarCategoria(ci){
+    if(!confirm(`¿Quitar la categoría "${propuesta.tarifas[ci].categoria}" de las tarifas?`)) return;
+    setPropuesta(prev=>({...prev,tarifas:prev.tarifas.filter((_,i)=>i!==ci)}));
+  }
   function updP(k,v){setPropuesta(prev=>({...prev,[k]:v}));}
   function updTarifa(catIdx,tramo,val){
     setPropuesta(prev=>{
@@ -3074,7 +2770,7 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
     if(f.fecha_inicio&&f.fecha_fin&&f.fecha_inicio>f.fecha_fin){alert("Fecha inicio no puede ser mayor a fecha fin.");return;}
     if(!propuesta.cliente.trim()){alert("La propuesta es obligatoria. Ingresa el nombre del cliente.");setStepActual(2);return;}
     if(!propuesta.cedis.trim()){alert("La propuesta es obligatoria. Ingresa el CEDIS.");setStepActual(2);return;}
-    const tarifasOk=propuesta.tarifas.every(t=>Object.values(t.tramos).some(v=>v.trim()));
+    const tarifasOk=propuesta.tarifas.length>0&&propuesta.tarifas.every(t=>Object.values(t.tramos).some(v=>String(v??"").trim()));
     if(!tarifasOk){alert("Ingresa al menos una tarifa en la propuesta.");setStepActual(2);return;}
     setSaving(true);
     try {
@@ -3143,20 +2839,23 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
             <div className="field-row">
               <span className="field-label">Tipo(s) de vehículo</span>
               <div style={{display:"flex",flexDirection:"column",gap:6,marginTop:4}}>
-                {["Auto","Small Van","Large Van"].map(vt=>{
+                {[...VEHICULOS_BASE,...f.vehiculos.filter(x=>!VEHICULOS_BASE.includes(x))].map(vt=>{
                   const checked=f.vehiculos.includes(vt);
                   return (
                     <label key={vt} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 10px",border:`1px solid ${checked?"#1a3a6b":"#e4e7ec"}`,borderRadius:8,cursor:"pointer",background:checked?"#eef2ff":"#fff",fontSize:13}}>
                       <input type="checkbox" checked={checked} style={{width:"auto",margin:0}} onChange={()=>{
-                        const next=checked?f.vehiculos.filter(x=>x!==vt):[...f.vehiculos,vt];
-                        const vols={"Auto":"1,9","Small Van":"2,3 - 5,4","Large Van":"5,5 - 12,9"};
-                        const nextVol=next.length===1?vols[next[0]]+" m³":next.map(x=>vols[x]+" m³").join(" / ");
-                        upd("vehiculos",next);upd("volumen_m3",next.length>0?nextVol:"");
+                        cambiarVehiculos(checked?f.vehiculos.filter(x=>x!==vt):[...f.vehiculos,vt]);
                       }}/>
-                      {vt}<span style={{fontSize:11,color:"#888",marginLeft:"auto"}}>{vt==="Auto"?"1,9 m³":vt==="Small Van"?"2,3-5,4 m³":"5,5-12,9 m³"}</span>
+                      {vt}<span style={{fontSize:11,color:"#888",marginLeft:"auto"}}>{VOL_VEHICULO[vt]?VOL_VEHICULO[vt]+" m³":"Otro tipo"}</span>
                     </label>
                   );
                 })}
+                <div style={{display:"flex",gap:6}}>
+                  <input value={vehOtro} onChange={e=>setVehOtro(e.target.value)}
+                    onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();agregarVehiculoOtro();}}}
+                    placeholder="Otro tipo (ej: Camión 3/4)" style={{flex:1}}/>
+                  <button type="button" className="add-opt-btn" onClick={agregarVehiculoOtro} style={{whiteSpace:"nowrap",padding:"0 12px"}}>+ Agregar</button>
+                </div>
               </div>
             </div>
           </div>
@@ -3242,6 +2941,7 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
                   <tr style={{background:"#1a3a6b",color:"#fff"}}>
                     <th style={{padding:"8px 12px",textAlign:"left"}}>Categoría</th>
                     {TRAMOS.map(t=><th key={t} style={{padding:"8px 10px",textAlign:"center"}}>{t} km</th>)}
+                    <th style={{width:34}}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3255,10 +2955,23 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
                             style={{width:"100%",padding:"6px 8px",border:"0.5px solid #d0d5dd",borderRadius:6,fontSize:12,textAlign:"center"}}/>
                         </td>
                       ))}
+                      <td style={{padding:4,textAlign:"center"}}>
+                        <button type="button" title="Quitar categoría" onClick={()=>quitarCategoria(ci)}
+                          style={{background:"none",border:"none",color:"#c0392b",cursor:"pointer",fontSize:14}}>✕</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+            <datalist id="cat-vehiculos-nc">
+              {[...new Set([...VEHICULOS_BASE,...f.vehiculos])].filter(x=>!propuesta.tarifas.some(t=>t.categoria.toLowerCase()===x.toLowerCase())).map(x=><option key={x} value={x}/>)}
+            </datalist>
+            <div style={{display:"flex",gap:6,marginTop:8}}>
+              <input list="cat-vehiculos-nc" value={catOtra} onChange={e=>setCatOtra(e.target.value)}
+                onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();agregarCategoria(catOtra);}}}
+                placeholder="Agregar categoría (ej: Extra Large Van o escribe otra)" style={{flex:1}}/>
+              <button type="button" className="add-opt-btn" onClick={()=>agregarCategoria(catOtra)} style={{whiteSpace:"nowrap",padding:"0 12px"}}>+ Agregar categoría</button>
             </div>
           </div>
           <div className="field-row" style={{marginTop:12}}><span className="field-label">Tarifa auxiliar diario</span><input value={propuesta.auxiliar} onChange={e=>updP("auxiliar",e.target.value)} placeholder="$300 MXN por día"/></div>
@@ -3723,7 +3436,7 @@ function OnboardingLogin({ onIngresar, onVolver }) {
     }
 
     // Buscar leads con etapa válida para onboarding
-    const validos=data.filter(d=>["Propuesta Aceptada","Contrato Firmado","Contrato No Firmado","Onboarding Pendiente","Proceso Interno de Certificaciones","Stand By Certificaciones","Entrevistas y Validaciones","Postulante Aprobado","Postulante No Calificado"].includes(d.etapa));
+    const validos=data.filter(d=>["Propuesta Aceptada","Contrato Firmado","Contrato No Firmado","Onboarding Pendiente","Entrevistas y Validaciones","Postulante Aprobado","Postulante No Calificado"].includes(d.etapa));
     if(validos.length===0){
       setError(`Tu postulación está en etapa "${data[0].etapa}". El formulario se habilitará cuando el equipo Bigticket te lo indique.`);
       setCargando(false);return;
@@ -3787,7 +3500,7 @@ const DESC_VEHICULO_MX = {
   "Large Van":         "De 5,5 m³ a 12,9 m³. Ejemplos: Nissan Urvan Panel, Ford Transit Custom, RAM ProMaster, Mercedes-Benz Sprinter, Peugeot Manager, Fiat Ducato.",
   "Small + Large Van": "Tienes disponibilidad tanto en Small Van (2,0–5,4 m³) como en Large Van (5,5–12,9 m³).",
 };
-// (puesto fijo "Propietario" en la inscripción — el select fue eliminado)
+const PUESTOS_MX = ["Driver","Ayudante","Propietario"];
 
 async function subirDocumento(file, leadId, nombre) {
   if (!file) return null;
@@ -3799,19 +3512,17 @@ async function subirDocumento(file, leadId, nombre) {
   return data.publicUrl;
 }
 
-function UploadField({ label, valor, onChange, uploading, errores, campo }) {
-  const err = errores && campo && errores[campo];
+function UploadField({ label, valor, onChange, uploading }) {
   return (
     <div className="field-row">
       <span className="field-label">{label}</span>
       <label style={{display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:8,
-        border: err ? "1px solid #EF4444" : "0.5px solid #d0d5dd", background: err ? "#fff5f5" : "#f8f9fa", cursor:"pointer",fontSize:13}}>
+        border:"0.5px solid #d0d5dd",background:"#f8f9fa",cursor:"pointer",fontSize:13}}>
         <span style={{fontSize:16}}>📎</span>
         <span style={{color:valor?"#10B981":"#888",flex:1}}>{uploading?"Subiendo...":valor?"✅ Archivo cargado":"Seleccionar archivo"}</span>
         <input type="file" accept="image/*,.pdf" style={{display:"none"}} onChange={onChange} disabled={uploading}/>
       </label>
       {valor&&<a href={valor} target="_blank" style={{fontSize:11,color:"#1a3a6b",marginTop:3,display:"block"}}>Ver archivo →</a>}
-      {err && <span style={{ fontSize: 11, color: "#EF4444", marginTop: 3, display: "block" }}>⚠ {err}</span>}
     </div>
   );
 }
@@ -3884,9 +3595,8 @@ function ViewOnboarding({ lead, onVolver }) {
 
   // Form México
   const [formMX, setFormMX] = useState({
-    puesto: "Propietario",           // fijo: toda inscripción entra como Propietario
+    puesto: "",
     tipo_vehiculo: "",
-    cantidad_vehiculos: "",          // cuántas unidades presentará (las certifica después en su portal)
     url_vehiculo: "",
     nombre: lead.nombre || "",
     apellidos: "",
@@ -3899,20 +3609,10 @@ function ViewOnboarding({ lead, onVolver }) {
     localidad: lead.region_estado || "",
     colonia: "",
     acepta_privacidad: false,
-    // Figura jurídica: cambia qué documentos se exigen. Una persona moral
-    // acredita su existencia con el acta constitutiva; una física, no.
-    figura_juridica: "",          // "fisica" | "moral"
-    razon_social: "",             // solo moral
     url_ine: "",
-    url_ine_2: "",
     url_curp: "",
     url_rfc: "",
-    url_acta_constitutiva: "",    // solo moral
     url_licencia: "",
-    url_veh_trasera: "",
-    url_veh_lado_izq: "",
-    url_veh_lado_der: "",
-    url_tarjeta_circulacion: "",
   });
 
   const [guardadoAvance, setGuardadoAvance] = useState(false);
@@ -3926,15 +3626,13 @@ function ViewOnboarding({ lead, onVolver }) {
     try {
       const payload = esMexico ? {
         pais: "México", lead_id: lead.id, codigo_postulacion: lead.codigo_postulacion,
-        puesto: "Propietario", tipos_vehiculo: [formMX.tipo_vehiculo],
-        cantidad_vehiculos: formMX.cantidad_vehiculos ? parseInt(formMX.cantidad_vehiculos, 10) : null,
+        puesto: formMX.puesto, tipos_vehiculo: [formMX.tipo_vehiculo],
         nombre: formMX.nombre, apellidos: formMX.apellidos, rut: formMX.ine,
-        curp: formMX.curp, rfc: formMX.rfc,
+        curp: formMX.curp, rfc: formMX.rfc, licencia: formMX.licencia,
         telefono: formMX.telefono, email: formMX.email, localidad: formMX.localidad,
-        colonia: formMX.colonia, url_ine: formMX.url_ine, url_ine_2: formMX.url_ine_2, url_curp: formMX.url_curp,
-        url_rfc: formMX.url_rfc,
-        figura_juridica: formMX.figura_juridica, razon_social: formMX.razon_social,
-        url_acta_constitutiva: formMX.url_acta_constitutiva,
+        colonia: formMX.colonia, url_ine: formMX.url_ine, url_curp: formMX.url_curp,
+        url_rfc: formMX.url_rfc, url_licencia: formMX.url_licencia,
+        url_vehiculo: formMX.url_vehiculo,
         acepta_privacidad: formMX.acepta_privacidad, completado: false,
         updated_at: new Date().toISOString(),
       } : {
@@ -3975,31 +3673,23 @@ function ViewOnboarding({ lead, onVolver }) {
             // Cargar avance guardado
             if (esMexico) {
               setFormMX(f => ({...f,
-                puesto: "Propietario",
+                puesto: saved.puesto || f.puesto,
                 tipo_vehiculo: Array.isArray(saved.tipos_vehiculo) ? saved.tipos_vehiculo[0] : (saved.tipos_vehiculo || f.tipo_vehiculo),
-                cantidad_vehiculos: saved.cantidad_vehiculos != null ? String(saved.cantidad_vehiculos) : f.cantidad_vehiculos,
                 nombre: saved.nombre || f.nombre,
                 apellidos: saved.apellidos || f.apellidos,
                 ine: saved.rut || f.ine,
                 curp: saved.curp || f.curp,
                 rfc: saved.rfc || f.rfc,
+                licencia: saved.licencia || f.licencia,
                 telefono: saved.telefono || f.telefono,
                 email: saved.email || f.email,
                 localidad: saved.localidad || f.localidad,
                 colonia: saved.colonia || f.colonia,
-                figura_juridica: saved.figura_juridica || "",
-                razon_social: saved.razon_social || "",
                 url_ine: saved.url_ine || "",
-                url_ine_2: saved.url_ine_2 || "",
                 url_curp: saved.url_curp || "",
                 url_rfc: saved.url_rfc || "",
-                url_acta_constitutiva: saved.url_acta_constitutiva || "",
                 url_licencia: saved.url_licencia || "",
                 url_vehiculo: saved.url_vehiculo || "",
-                url_veh_trasera: saved.url_veh_trasera || "",
-                url_veh_lado_izq: saved.url_veh_lado_izq || "",
-                url_veh_lado_der: saved.url_veh_lado_der || "",
-                url_tarjeta_circulacion: saved.url_tarjeta_circulacion || "",
                 acepta_privacidad: saved.acepta_privacidad || false,
               }));
             } else {
@@ -4046,25 +3736,23 @@ function ViewOnboarding({ lead, onVolver }) {
       pais: "México",
       lead_id: lead.id,
       codigo_postulacion: lead.codigo_postulacion,
-      puesto: "Propietario",
+      puesto: formMX.puesto,
       tipos_vehiculo: [formMX.tipo_vehiculo],
-      cantidad_vehiculos: formMX.cantidad_vehiculos ? parseInt(formMX.cantidad_vehiculos, 10) : null,
       nombre: formMX.nombre,
       apellidos: formMX.apellidos,
       rut: formMX.ine,
       curp: formMX.curp,
       rfc: formMX.rfc,
+      licencia: formMX.licencia,
       telefono: formMX.telefono,
       email: formMX.email,
       localidad: formMX.localidad,
       colonia: formMX.colonia,
       url_ine: formMX.url_ine,
-      url_ine_2: formMX.url_ine_2,
       url_curp: formMX.url_curp,
       url_rfc: formMX.url_rfc,
-      figura_juridica: formMX.figura_juridica,
-      razon_social: formMX.razon_social,
-      url_acta_constitutiva: formMX.url_acta_constitutiva,
+      url_licencia: formMX.url_licencia,
+      url_vehiculo: formMX.url_vehiculo,
       acepta_privacidad: formMX.acepta_privacidad,
       completado: true,
       completado_at: new Date().toISOString(),
@@ -4100,8 +3788,8 @@ function ViewOnboarding({ lead, onVolver }) {
     const nuevosErrores = {};
     if (!payload.acepta_privacidad) nuevosErrores.acepta_privacidad = "Debes aceptar las políticas";
     if (esMexico) {
+      if (!formMX.puesto) nuevosErrores.puesto = "Campo obligatorio";
       if (!formMX.tipo_vehiculo) nuevosErrores.tipo_vehiculo = "Campo obligatorio";
-      if (!formMX.cantidad_vehiculos || parseInt(formMX.cantidad_vehiculos, 10) < 1) nuevosErrores.cantidad_vehiculos = "Indica cuántos vehículos presentarás";
       if (!formMX.nombre?.trim()) nuevosErrores.nombre = "Campo obligatorio";
       if (!formMX.apellidos?.trim()) nuevosErrores.apellidos = "Campo obligatorio";
       if (!formMX.ine?.trim()) nuevosErrores.ine = "Campo obligatorio";
@@ -4109,20 +3797,16 @@ function ViewOnboarding({ lead, onVolver }) {
       if (!formMX.rfc?.trim()) nuevosErrores.rfc = "Campo obligatorio";
       if (!formMX.telefono?.trim()) nuevosErrores.telefono = "Campo obligatorio";
       if (!formMX.localidad) nuevosErrores.localidad = "Campo obligatorio";
-      if (!formMX.url_ine) nuevosErrores.url_ine = "Debes adjuntar el frente de tu INE";
-      if (!formMX.url_ine_2) nuevosErrores.url_ine_2 = "Debes adjuntar el reverso de tu INE";
+      if (!formMX.url_ine) nuevosErrores.url_ine = "Debes adjuntar tu INE";
       if (!formMX.url_curp) nuevosErrores.url_curp = "Debes adjuntar tu CURP";
       if (!formMX.url_rfc) nuevosErrores.url_rfc = "Debes adjuntar tu RFC";
-      if (!formMX.figura_juridica) nuevosErrores.figura_juridica = "Indica si eres persona física o moral";
-      if (formMX.figura_juridica === "moral") {
-        // La moral acredita su existencia y a quien la representa: sin acta
-        // no hay con quién firmar el contrato.
-        if (!formMX.razon_social?.trim()) nuevosErrores.razon_social = "Campo obligatorio para persona moral";
-        if (!formMX.url_acta_constitutiva) nuevosErrores.url_acta_constitutiva = "Debes adjuntar el acta constitutiva";
-      }
+      if (!formMX.url_vehiculo) nuevosErrores.url_vehiculo = "Debes adjuntar una foto de tu vehículo";
       if (!formMX.email?.trim()) nuevosErrores.email = "Campo obligatorio";
-      // Licencia y fotos del vehículo YA NO se piden aquí: las unidades se
-      // certifican una a una desde el Portal de Terceros tras la firma.
+      if (!formMX.colonia?.trim()) {}
+      if (formMX.puesto !== 'Ayudante') {
+        if (!formMX.licencia?.trim()) nuevosErrores.licencia = "Campo obligatorio";
+        if (!formMX.url_licencia) nuevosErrores.url_licencia = "Debes adjuntar tu licencia";
+      }
     } else {
       if (!formCL.tipo_certificacion) nuevosErrores.tipo_certificacion = "Campo obligatorio";
       if (!formCL.posee_inicio_actividades) nuevosErrores.posee_inicio_actividades = "Campo obligatorio";
@@ -4153,8 +3837,7 @@ function ViewOnboarding({ lead, onVolver }) {
       const { error: dbErr } = await sb.from("onboarding_terceros")
         .upsert(dbPayload, { onConflict: "codigo_postulacion" });
       if (dbErr) throw dbErr;
-      await sb.from("leads").update({ etapa: "Proceso Interno de Certificaciones" }).eq("id", lead.id);
-      // (etapa renombrada: antes "Entrevistas y Validaciones")
+      await sb.from("leads").update({ etapa: "Entrevistas y Validaciones" }).eq("id", lead.id);
       // Notificar N8N
       try {
         await fetch("https://bigticket2026.app.n8n.cloud/webhook/onboarding-completado", {
@@ -4270,13 +3953,11 @@ function ViewOnboarding({ lead, onVolver }) {
               </div>
             )}
 
-            {/* Puesto fijo: Propietario (la selección se eliminó del formulario) */}
-            <div className="two-col">
-              <SelectField errores={errores} setErrores={setErrores} label="Tipo de Vehículo que presentarás" campo="tipo_vehiculo" opciones={TIPOS_VEHICULO_MX}
-                value={formMX.tipo_vehiculo} onChange={v => updMX("tipo_vehiculo", v)} required />
-              <TextField errores={errores} setErrores={setErrores} label="¿Cuántos vehículos presentarás?" campo="cantidad_vehiculos" type="number"
-                value={formMX.cantidad_vehiculos} onChange={v => updMX("cantidad_vehiculos", v)} placeholder="Ej: 2" required />
-            </div>
+            <SelectField errores={errores} setErrores={setErrores} label="Puesto al que postula" campo="puesto" opciones={PUESTOS_MX}
+              value={formMX.puesto} onChange={v => updMX("puesto", v)} required />
+
+            <SelectField errores={errores} setErrores={setErrores} label="Tipo de Vehículo" campo="tipo_vehiculo" opciones={TIPOS_VEHICULO_MX}
+              value={formMX.tipo_vehiculo} onChange={v => updMX("tipo_vehiculo", v)} required />
 
             {/* Imagen de referencia del vehículo */}
             {formMX.tipo_vehiculo && (
@@ -4331,82 +4012,39 @@ function ViewOnboarding({ lead, onVolver }) {
             </div>
             <div className="two-col">
               <TextField errores={errores} setErrores={setErrores} label="RFC" campo="rfc" value={formMX.rfc} onChange={v => updMX("rfc", v)} placeholder="RFC" required />
-              <TextField errores={errores} setErrores={setErrores} label="Teléfono" campo="telefono" value={formMX.telefono} onChange={v => updMX("telefono", v)} placeholder="+521..." required />
+              {(formMX.puesto === "Driver" || formMX.puesto === "Propietario") && (
+                <TextField errores={errores} setErrores={setErrores} label="Licencia de Conducir" campo="licencia" value={formMX.licencia} onChange={v => updMX("licencia", v)} placeholder="Número de licencia" required />
+              )}
             </div>
             <div className="two-col">
-              <TextField errores={errores} setErrores={setErrores} label="Email" campo="email" type="email" value={formMX.email} onChange={v => updMX("email", v)} placeholder="correo@..." required />
+              <TextField errores={errores} setErrores={setErrores} label="Teléfono" campo="telefono" value={formMX.telefono} onChange={v => updMX("telefono", v)} placeholder="+521..." required />
+              <TextField errores={errores} setErrores={setErrores} label="Email" campo="email" type="email" value={formMX.email} onChange={v => updMX("email", v)} placeholder="correo@..." />
+            </div>
+            <div className="two-col">
               <SelectField errores={errores} setErrores={setErrores} label="Localidad (SVC)" campo="localidad" opciones={ESTADOS_MEXICO}
                 value={formMX.localidad} onChange={v => updMX("localidad", v)} />
-            </div>
-            <div className="two-col">
               <TextField errores={errores} setErrores={setErrores} label="Colonia" campo="colonia" value={formMX.colonia} onChange={v => updMX("colonia", v)} placeholder="Tu colonia" />
-              <div />
-            </div>
-
-            {/* Figura jurídica: define qué documentos se piden más abajo */}
-            <div style={{ marginTop: 8, padding: "12px 14px", background: "#eef2ff", border: "1px solid #c7d7f9", borderRadius: 10, marginBottom: 8 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#1a3a6b", marginBottom: 4 }}>🏛️ ¿Cómo estás constituido? *</div>
-              <div style={{ fontSize: 11.5, color: "#5b6b85", marginBottom: 10 }}>
-                Esto define los documentos que necesitamos y a nombre de quién se emite el contrato.
-              </div>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                {[["fisica", "👤 Persona física", "con actividad empresarial"],
-                  ["moral", "🏢 Persona moral", "sociedad constituida"]].map(([val, tit, sub]) => {
-                  const on = formMX.figura_juridica === val;
-                  return (
-                    <button key={val} type="button"
-                      onClick={() => { updMX("figura_juridica", val); setErrores(p => ({ ...p, figura_juridica: "" })); }}
-                      style={{ flex: 1, minWidth: 150, textAlign: "left", cursor: "pointer",
-                        background: on ? "#1a3a6b" : "#fff", color: on ? "#fff" : "#333",
-                        border: `1.5px solid ${on ? "#1a3a6b" : (errores.figura_juridica ? "#fca5a5" : "#d0d5dd")}`,
-                        borderRadius: 10, padding: "11px 14px", fontFamily: "'Geist',sans-serif" }}>
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>{tit}</div>
-                      <div style={{ fontSize: 11, opacity: on ? .85 : .6 }}>{sub}</div>
-                    </button>
-                  );
-                })}
-              </div>
-              {errores.figura_juridica && (
-                <div style={{ fontSize: 11.5, color: "#c0392b", marginTop: 6 }}>{errores.figura_juridica}</div>
-              )}
-              {formMX.figura_juridica === "moral" && (
-                <div style={{ marginTop: 12 }}>
-                  <TextField errores={errores} setErrores={setErrores} label="Razón social *" campo="razon_social"
-                    value={formMX.razon_social} onChange={v => updMX("razon_social", v)}
-                    placeholder="Ej. Transportes del Bajío S.A. de C.V." />
-                </div>
-              )}
             </div>
 
             <div style={{ marginTop: 8, padding: "12px 14px", background: "#f8f9fa", borderRadius: 10, marginBottom: 8 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#1a1a1a", marginBottom: 10 }}>📎 Documentos requeridos</div>
-              <UploadField label="Adjuntar INE (frente) *" valor={formMX.url_ine} errores={errores} campo="url_ine"
+              <UploadField label="📷 Foto de tu vehículo (frente con placas visibles) *" valor={formMX.url_vehiculo}
+                uploading={uploading.vehiculo}
+                onChange={e => handleUpload("vehiculo", e.target.files[0], setFormMX, lead.id)} />
+              <UploadField label="Adjuntar INE (ambos lados)" valor={formMX.url_ine}
                 uploading={uploading.ine}
                 onChange={e => handleUpload("ine", e.target.files[0], setFormMX, lead.id)} />
-              <UploadField label="Adjuntar INE (reverso) *" valor={formMX.url_ine_2} errores={errores} campo="url_ine_2"
-                uploading={uploading.ine_2}
-                onChange={e => handleUpload("ine_2", e.target.files[0], setFormMX, lead.id)} />
-              <UploadField label="Adjuntar CURP *" valor={formMX.url_curp} errores={errores} campo="url_curp"
+              <UploadField label="Adjuntar CURP" valor={formMX.url_curp}
                 uploading={uploading.curp}
                 onChange={e => handleUpload("curp", e.target.files[0], setFormMX, lead.id)} />
-              <UploadField label="Adjuntar RFC *" valor={formMX.url_rfc} errores={errores} campo="url_rfc"
+              <UploadField label="Adjuntar RFC" valor={formMX.url_rfc}
                 uploading={uploading.rfc}
                 onChange={e => handleUpload("rfc", e.target.files[0], setFormMX, lead.id)} />
-              {/* Solo persona moral: acredita la sociedad y sus facultades */}
-              {formMX.figura_juridica === "moral" && (
-                <>
-                  <UploadField label="Adjuntar acta constitutiva *" valor={formMX.url_acta_constitutiva}
-                    errores={errores} campo="url_acta_constitutiva"
-                    uploading={uploading.acta_constitutiva}
-                    onChange={e => handleUpload("acta_constitutiva", e.target.files[0], setFormMX, lead.id)} />
-                  <div style={{ fontSize: 11, color: "#5b6b85", marginTop: -4, marginBottom: 8, lineHeight: 1.5 }}>
-                    Documento completo con sello del Registro Público. Si el poder del representante
-                    está en un instrumento aparte, adjúntalo también aquí (puedes subir un PDF con ambos).
-                  </div>
-                </>
+              {(formMX.puesto === "Driver" || formMX.puesto === "Propietario") && (
+                <UploadField label="Adjuntar Licencia de Conducir" valor={formMX.url_licencia}
+                  uploading={uploading.licencia}
+                  onChange={e => handleUpload("licencia", e.target.files[0], setFormMX, lead.id)} />
               )}
-              {/* Licencia y fotos del vehículo eliminadas del formulario de inscripción:
-                  las unidades se certifican una a una desde el Portal de Terceros. */}
             </div>
           </div>
         )}
@@ -4974,20 +4612,12 @@ export default function App() {
       .eq("email",correo)
       .or(`rut.eq.${doc},curp.eq.${doc}`)
       .order("created_at",{ascending:false});
-    // Tarjeta del proceso de Certificaciones MX (Kanban) — por correo + CURP
-    const {data:certs}=await sb.from("certificaciones_mx").select("*")
-      .ilike("email",correo).eq("curp",doc)
-      .order("created_at",{ascending:false}).limit(1);
-    const cert=(certs&&certs[0])||null;
-    if((error||!data||data.length===0)&&!cert){setErrorBusqueda("No encontramos postulaciones con esos datos.");setBuscando(false);return;}
-    if(!data||data.length===0){
-      setResultadoBusqueda({lead:null,historial:[],cert});
-    } else if(data.length===1){
+    if(error||!data||data.length===0){setErrorBusqueda("No encontramos postulaciones con esos datos.");setBuscando(false);return;}
+    if(data.length===1){
       const {data:hist}=await sb.from("lead_historial").select("*").eq("lead_id",data[0].id).order("created_at",{ascending:true});
-      setResultadoBusqueda({lead:data[0],historial:hist||[],cert});
+      setResultadoBusqueda({lead:data[0],historial:hist||[]});
     } else {
       setListaPostulaciones(data);
-      window.__certBusqueda=cert;
     }
     setBuscando(false);
   }
@@ -4995,13 +4625,13 @@ export default function App() {
   async function seleccionarPostulacion(lead) {
     setBuscando(true);
     const {data:hist}=await sb.from("lead_historial").select("*").eq("lead_id",lead.id).order("created_at",{ascending:true});
-    setResultadoBusqueda({lead,historial:hist||[],cert:window.__certBusqueda||null});
+    setResultadoBusqueda({lead,historial:hist||[]});
     setListaPostulaciones(null);
     setBuscando(false);
   }
 
   if(showAdmin&&!adminAuth) return <><style>{css}</style><AdminLogin onSuccess={()=>setAdminAuth(true)} onClose={()=>setShowAdmin(false)}/></>;
-  if(showAdmin&&adminAuth) return <><style>{css}</style><AdminPanel onClose={()=>setShowAdmin(false)} onLogout={()=>{sessionStorage.removeItem("admin_auth");sessionStorage.removeItem("admin_user");setAdminAuth(false);setShowAdmin(false);}} campaigns={campaigns} setCampaigns={setCampaigns}/></>;
+  if(showAdmin&&adminAuth) return <><style>{css}</style><AdminPanel onClose={()=>setShowAdmin(false)} campaigns={campaigns} setCampaigns={setCampaigns}/></>;
   if(resultadoBusqueda) return <><style>{css}</style><ViewPostulacion data={resultadoBusqueda} onVolver={()=>setResultadoBusqueda(null)}/><BiggiBubble/></>;
 
   if(listaPostulaciones) return (
@@ -5015,7 +4645,7 @@ export default function App() {
           const camp=campaigns.find(c=>c.id===l.campana_id);
           const esPos=["Propuesta Aceptada","Contrato Firmado","Postulante Aprobado"].includes(l.etapa);
           const esNeg=["Propuesta Rechazada","Postulante No Calificado"].includes(l.etapa);
-          const etapaTexto={"Proceso Interno de Certificaciones":"En certificación","Stand By Certificaciones":"En espera de asignación","Entrevistas y Validaciones":"En certificación","Postulante Aprobado":"Aprobado","Postulante No Calificado":"No Calificado"}[l.etapa]||l.etapa;
+          const etapaTexto={"Entrevistas y Validaciones":"Validaciones","Postulante Aprobado":"Aprobado","Postulante No Calificado":"No Calificado"}[l.etapa]||l.etapa;
           return(
             <div key={l.id} onClick={()=>seleccionarPostulacion(l)}
               style={{background:"#fff",border:"0.5px solid #e4e7ec",borderRadius:12,padding:"16px 18px",marginBottom:10,cursor:"pointer"}}
