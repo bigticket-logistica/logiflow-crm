@@ -533,8 +533,40 @@ function normalizarTelefono(tel, pais) {
   return "+" + d;
 }
 
+// Campo de teléfono con prefijo de país FIJO (no editable) y solo dígitos.
+// Guarda en el estado únicamente los dígitos del celular; el prefijo se agrega al guardar (normalizarTelefono).
+function CampoTelefono({ pais, value, onChange }) {
+  const mx = pais === "México";
+  const largo = mx ? 10 : 9;
+  const limpiar = (txt) => {
+    let d = String(txt || "").replace(/\D/g, "");
+    // Si pegan el número completo con código de país, se lo quitamos
+    if (mx && d.length === 13 && d.startsWith("521")) d = d.slice(3);
+    else if (mx && d.length === 12 && d.startsWith("52")) d = d.slice(2);
+    else if (!mx && d.length === 11 && d.startsWith("56")) d = d.slice(2);
+    return d.slice(0, largo);
+  };
+  const completo = (value || "").length === largo;
+  return (
+    <div>
+      <div style={{display:"flex",alignItems:"stretch"}}>
+        <span style={{display:"flex",alignItems:"center",padding:"0 12px",background:"#eef2ff",border:"1px solid #e4e7ec",borderRight:"none",borderRadius:"8px 0 0 8px",fontSize:14,fontWeight:700,color:"#1a3a6b",whiteSpace:"nowrap",userSelect:"none"}}>
+          {mx ? "🇲🇽 +52" : "🇨🇱 +56"}
+        </span>
+        <input value={value || ""} inputMode="numeric" autoComplete="tel-national"
+          onChange={e=>onChange(limpiar(e.target.value))}
+          placeholder={mx ? "Celular de 10 dígitos" : "Celular de 9 dígitos"}
+          style={{flex:1,minWidth:0,borderRadius:"0 8px 8px 0"}}/>
+      </div>
+      <span style={{fontSize:11,color:completo?"#166534":"#888",marginTop:3,display:"block"}}>
+        {(value || "").length}/{largo} dígitos{completo ? " ✓" : ""}
+      </span>
+    </div>
+  );
+}
+
 function ViewForm({ camp, canal, op, onBack, onSuccess }) {
-  const [form,setForm]=useState({nombre:"",empresa:"",rut:"",telefono:PREFIJOS[op]||"+569",email:"",fuente_contacto:"",pais_form:op||"Chile",region_estado:"",url_vehiculo:""});
+  const [form,setForm]=useState({nombre:"",empresa:"",rut:"",telefono:"",email:"",fuente_contacto:"",pais_form:op||"Chile",region_estado:"",url_vehiculo:""});
   const [respuestas,setRespuestas]=useState({});
   const [vars,setVars]=useState([]);
   const [loading,setLoading]=useState(false);
@@ -543,8 +575,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
   const isLibre=!camp;
 
   const handlePaisChange=(nuevoPais)=>{
-    const prefijo=PREFIJOS[nuevoPais]||"+569";
-    setForm(p=>({...p,pais_form:nuevoPais,region_estado:"",telefono:prefijo}));
+    setForm(p=>({...p,pais_form:nuevoPais,region_estado:"",telefono:""}));
   };
 
   const regionesOpciones=form.pais_form==="México"?ESTADOS_MEXICO:REGIONES_CHILE;
@@ -563,7 +594,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
   function validarCampos() {
     const errs={};
     if(!form.nombre.trim())          errs.nombre="Campo obligatorio";
-    if(!form.telefono.trim()||form.telefono===PREFIJOS[form.pais_form]||form.telefono===PREFIJOS[op]) errs.telefono="Campo obligatorio";
+    if(!form.telefono.trim()) errs.telefono="Campo obligatorio";
     else if(!normalizarTelefono(form.telefono,form.pais_form||op)) errs.telefono=(form.pais_form||op)==="México"?"Número inválido: ingresa tu celular de 10 dígitos":"Número inválido: ingresa tu celular de 9 dígitos";
     if(!form.email.trim())           errs.email="Campo obligatorio";
     if(!form.region_estado)          errs.region_estado="Campo obligatorio";
@@ -784,7 +815,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
             <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:20}}>
               {[
                 ["Nombre",        form.nombre],
-                ["Teléfono",      form.telefono],
+                ["Teléfono",      normalizarTelefono(form.telefono,form.pais_form||op)||form.telefono],
                 ["Email",         form.email],
                 [form.pais_form==="México"?"CURP":"RUT", form.rut],
                 [form.pais_form==="México"?"CEDIS":"Región", form.region_estado],
@@ -878,8 +909,8 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
               </div>
               <div className={`field-row${errores.telefono?" campo-error":""}`}>
                 <span className="field-label">Teléfono WhatsApp *</span>
-                <input value={form.telefono} onChange={e=>{setForm({...form,telefono:e.target.value});setErrores(p=>({...p,telefono:""}));}}
-                  placeholder={op==="México"?"+521 ...":"+569 ..."}/>
+                <CampoTelefono pais={form.pais_form||op} value={form.telefono}
+                  onChange={v=>{setForm(p=>({...p,telefono:v}));setErrores(p=>({...p,telefono:""}));}}/>
                 {errores.telefono&&<div className="error-msg">{errores.telefono}</div>}
               </div>
             </div>
@@ -890,8 +921,8 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
             <div className="two-col">
               <div className={`field-row${errores.telefono?" campo-error":""}`}>
                 <span className="field-label">Teléfono WhatsApp *</span>
-                <input value={form.telefono} onChange={e=>{setForm({...form,telefono:e.target.value});setErrores(p=>({...p,telefono:""}));}}
-                  placeholder={form.pais_form==="México"?"+521 ...":"+569 ..."}/>
+                <CampoTelefono pais={form.pais_form||op} value={form.telefono}
+                  onChange={v=>{setForm(p=>({...p,telefono:v}));setErrores(p=>({...p,telefono:""}));}}/>
                 {errores.telefono&&<div className="error-msg">{errores.telefono}</div>}
               </div>
               <div className="field-row">
