@@ -344,13 +344,18 @@ function ViewCountry({ onSelect, busqCorreo, setBusqCorreo, busqDoc, setBusqDoc,
         <div className="sec-title" style={{textAlign:"center",marginBottom:6}}>Selecciona tu operación</div>
         <div className="sec-sub" style={{textAlign:"center"}}>¿En qué país trabajarás?</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:32}}>
-          {Object.entries(PAISES).map(([key,p])=>(
-            <div key={key} className="country-card" onClick={()=>onSelect(key)}>
+          {Object.entries(PAISES).map(([key,p])=>{
+            const cerrado=POSTULACIONES_CERRADAS.includes(key);
+            return (
+            <div key={key} className="country-card" onClick={()=>{if(!cerrado)onSelect(key);}}
+              style={cerrado?{opacity:0.45,cursor:"not-allowed",filter:"grayscale(1)"}:undefined}>
               <img src={p.bandera} alt={p.label} style={{width:64,height:44,objectFit:"cover",borderRadius:4,margin:"0 auto 12px",display:"block"}} onError={e=>{e.target.style.display="none";e.target.nextSibling.style.display="block";}}/>
               <span style={{fontSize:40,display:"none",marginBottom:8}}>{p.emoji}</span>
               <div style={{fontSize:15,fontWeight:600,color:"#1a1a1a"}}>{p.label}</div>
+              {cerrado&&<div style={{fontSize:11,color:"#c0392b",marginTop:4}}>Postulaciones cerradas por ahora</div>}
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Consultar estado */}
@@ -505,6 +510,29 @@ const ESTADOS_MEXICO = [
 
 const PREFIJOS = { "Chile": "+569", "México": "+521" };
 
+// Países sin postulaciones nuevas (los postulantes existentes siguen con su proceso)
+const POSTULACIONES_CERRADAS = ["Chile"];
+
+// Deja el teléfono siempre con código de país. Devuelve null si el número no es válido.
+// México: celular de 10 dígitos → +521XXXXXXXXXX (mismo formato que el prefijo del formulario)
+// Chile:  celular de 9 dígitos  → +56XXXXXXXXX
+function normalizarTelefono(tel, pais) {
+  const d = String(tel || "").replace(/\D/g, "");
+  if (!d) return null;
+  if (pais === "México") {
+    if (d.length === 10) return "+521" + d;
+    if (d.length === 12 && d.startsWith("52")) return "+521" + d.slice(2);
+    if (d.length === 13 && d.startsWith("521")) return "+" + d;
+    return null;
+  }
+  if (pais === "Chile") {
+    if (d.length === 9) return "+56" + d;
+    if (d.length === 11 && d.startsWith("56")) return "+" + d;
+    return null;
+  }
+  return "+" + d;
+}
+
 function ViewForm({ camp, canal, op, onBack, onSuccess }) {
   const [form,setForm]=useState({nombre:"",empresa:"",rut:"",telefono:PREFIJOS[op]||"+569",email:"",fuente_contacto:"",pais_form:op||"Chile",region_estado:"",url_vehiculo:""});
   const [respuestas,setRespuestas]=useState({});
@@ -536,6 +564,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
     const errs={};
     if(!form.nombre.trim())          errs.nombre="Campo obligatorio";
     if(!form.telefono.trim()||form.telefono===PREFIJOS[form.pais_form]||form.telefono===PREFIJOS[op]) errs.telefono="Campo obligatorio";
+    else if(!normalizarTelefono(form.telefono,form.pais_form||op)) errs.telefono=(form.pais_form||op)==="México"?"Número inválido: ingresa tu celular de 10 dígitos":"Número inválido: ingresa tu celular de 9 dígitos";
     if(!form.email.trim())           errs.email="Campo obligatorio";
     if(!form.region_estado)          errs.region_estado="Campo obligatorio";
     if(!form.fuente_contacto)        errs.fuente_contacto="Campo obligatorio";
@@ -565,6 +594,10 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
 
   async function submit() {
     setShowConfirm(false);
+    const paisPost=form.pais_form||op;
+    if(POSTULACIONES_CERRADAS.includes(paisPost)){alert(`Por ahora no estamos recibiendo postulaciones en ${paisPost}.`);return;}
+    const telefono=normalizarTelefono(form.telefono,paisPost);
+    if(!telefono){alert("Revisa tu número de teléfono.");return;}
     setLoading(true);
     try {
       const score=isLibre?0:calcScoreRespuestas(vars,respuestas);
@@ -579,7 +612,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
       const payload = {
         nombre: form.nombre,
         empresa: form.empresa||null,
-        telefono: form.telefono,
+        telefono: telefono,
         email: form.email||null,
         rut: form.rut||null,
         canal,
@@ -600,7 +633,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
 
       // 1. Guardar en Supabase
       const {data:lead,error:le}=await sb.from("leads").insert({
-        nombre:form.nombre,empresa:form.empresa||null,telefono:form.telefono,email:form.email||null,
+        nombre:form.nombre,empresa:form.empresa||null,telefono:telefono,email:form.email||null,
         rut: (form.pais_form||op)==='México' ? null : (form.rut||null),
         curp: (form.pais_form||op)==='México' ? (form.rut||null) : null,
         canal,pais:form.pais_form||op,score,clasificacion,etapa:clasificacion==="Caliente"?"Propuesta Enviada":"Base Datos Leads",
@@ -678,7 +711,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
           method: "POST", mode: "no-cors",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            nombre: form.nombre, telefono: form.telefono,
+            nombre: form.nombre, telefono: telefono,
             email: form.email||null, canal, pais: op, score, clasificacion,
             campana_nombre: camp?.nombre||"Postulación libre",
             origen: isLibre?"Postulación libre":`Campaña: ${camp?.nombre||""}`,
@@ -703,7 +736,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
               nombre: form.nombre,
               empresa: form.empresa||null,
               rut: form.rut||null,
-              telefono: form.telefono,
+              telefono: telefono,
               canal,
               pais: op,
               region_estado: form.region_estado||null,
@@ -728,7 +761,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
             body: JSON.stringify({
               lead_id: lead.id,
               nombre: form.nombre,
-              telefono: form.telefono,
+              telefono: telefono,
               campana_nombre: camp?.nombre||"",
               clasificacion,
             }),
@@ -815,7 +848,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
                 <span className="field-label">País *</span>
                 <select value={form.pais_form} onChange={e=>handlePaisChange(e.target.value)}
                   style={{width:"100%",padding:"10px 12px",borderRadius:8,border:"1px solid #e4e7ec",background:"#f8f9fa",fontSize:14,cursor:"pointer"}}>
-                  <option value="Chile">🇨🇱 Chile</option>
+                  <option value="Chile" disabled={POSTULACIONES_CERRADAS.includes("Chile")}>🇨🇱 Chile{POSTULACIONES_CERRADAS.includes("Chile")?" (postulaciones cerradas)":""}</option>
                   <option value="México">🇲🇽 México</option>
                 </select>
               </div>
