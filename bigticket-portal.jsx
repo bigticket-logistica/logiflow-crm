@@ -409,11 +409,13 @@ function ViewPortal({ op, canal, campaigns, loading, onChangePais, onDetail, onL
         </div>
       </div>
       <div className="pg">
+        {POSTULACION_LIBRE_ABIERTA&&(
         <div className="libre-card">
           <div style={{fontSize:15,fontWeight:600,color:"#1a1a1a",marginBottom:6}}>Postulación abierta permanente</div>
           <div style={{fontSize:13,color:"#666",marginBottom:16}}>¿No ves una campaña que se ajuste? Postula igual — te contactaremos cuando surja una oportunidad.</div>
           <button className="btn-orange" style={{maxWidth:220,margin:"0 auto"}} onClick={onLibre}>Postular ahora</button>
         </div>
+        )}
         <div className="sec-title">Campañas activas</div>
         <div className="sec-sub">Selecciona una campaña para ver los detalles y postular</div>
         {loading ? <div className="loading">Cargando campañas...</div> :
@@ -512,6 +514,10 @@ const PREFIJOS = { "Chile": "+569", "México": "+521" };
 
 // Países sin postulaciones nuevas (los postulantes existentes siguen con su proceso)
 const POSTULACIONES_CERRADAS = ["Chile"];
+
+// Postulación abierta (sin campaña). Bloqueada por pedido de Reclutamiento (caso BT-2026-0001):
+// solo se aceptan postulaciones a campañas. Para reabrirla, cambiar a true.
+const POSTULACION_LIBRE_ABIERTA = false;
 
 // Deja el teléfono siempre con código de país. Devuelve null si el número no es válido.
 // México: celular de 10 dígitos → +521XXXXXXXXXX (mismo formato que el prefijo del formulario)
@@ -627,6 +633,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
     setShowConfirm(false);
     const paisPost=form.pais_form||op;
     if(POSTULACIONES_CERRADAS.includes(paisPost)){alert(`Por ahora no estamos recibiendo postulaciones en ${paisPost}.`);return;}
+    if(isLibre&&!POSTULACION_LIBRE_ABIERTA){alert("Por ahora solo recibimos postulaciones a campañas activas. Elige una campaña para postular.");return;}
     const telefono=normalizarTelefono(form.telefono,paisPost);
     if(!telefono){alert("Revisa tu número de teléfono.");return;}
     setLoading(true);
@@ -4738,7 +4745,7 @@ export default function App() {
   return (
     <><style>{css}</ style>
       {view==="country"&&<ViewCountry onSelect={c=>{setOp(c);setView("portal");}} busqCorreo={busqCorreo} setBusqCorreo={setBusqCorreo} busqDoc={busqDoc} setBusqDoc={setBusqDoc} buscarPostulacion={buscarPostulacion} buscando={buscando} errorBusqueda={errorBusqueda} onAdmin={()=>setShowAdmin(true)}/>}
-      {view==="portal"&&op&&<ViewPortal op={op} canal={canal} campaigns={campaigns} loading={loading} onChangePais={()=>setView("country")} onDetail={c=>{setSelectedCamp(c);setView("detail");}} onLibre={()=>{setFormCamp(null);setView("form");}}/>}
+      {view==="portal"&&op&&<ViewPortal op={op} canal={canal} campaigns={campaigns} loading={loading} onChangePais={()=>setView("country")} onDetail={c=>{setSelectedCamp(c);setView("detail");}} onLibre={()=>{if(!POSTULACION_LIBRE_ABIERTA)return;setFormCamp(null);setView("form");}}/>}
       {view==="detail"&&selectedCamp&&<ViewDetail camp={selectedCamp} canal={canal} onBack={()=>setView("portal")} onPostular={()=>{setFormCamp(selectedCamp);setView("form");}}/>}
       {view==="form"&&<ViewForm camp={formCamp} canal={canal} op={op} onBack={()=>setView(formCamp?"detail":"portal")} onSuccess={(codigo)=>{setSuccessCodigo(codigo);setView("success");}}/>}
       {view==="success"&&<ViewSuccess pais={op} onVolver={()=>{setView("portal");loadCampaigns();}}/>}
