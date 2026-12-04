@@ -1465,6 +1465,7 @@ function AdminPanel({ onClose, campaigns, setCampaigns }) {
     try {
       const {error} = await sb.from("campanas").update({
         nombre: editandoCampana.nombre,
+        codigo_svc: editandoCampana.codigo_svc||null,
         pais: editandoCampana.pais,
         vehiculo: editandoCampana.vehiculo||null,
         volumen_m3: editandoCampana.volumen_m3||null,
@@ -1542,9 +1543,12 @@ function AdminPanel({ onClose, campaigns, setCampaigns }) {
         propuesta_vigencia: editandoPropuesta.propuesta_vigencia||"",
         propuesta_requisitos: editandoPropuesta.propuesta_requisitos||"",
         propuesta_notas: editandoPropuesta.propuesta_notas||"",
+        propuesta_beneficios: editandoPropuesta.propuesta_beneficios||"",
+        // Cada guardado sube la versión: la aceptación del prospecto queda ligada a la versión que vio
+        propuesta_version: (parseInt(editandoPropuesta.propuesta_version)||1)+1,
       }).eq("id", editandoPropuesta.id);
       if(error) throw error;
-      setCampaigns(campaigns.map(c=>c.id===editandoPropuesta.id?{...c,...editandoPropuesta}:c));
+      setCampaigns(campaigns.map(c=>c.id===editandoPropuesta.id?{...c,...editandoPropuesta,propuesta_version:(parseInt(editandoPropuesta.propuesta_version)||1)+1}:c));
       alert("✅ Propuesta actualizada correctamente");
       setEditandoPropuesta(null);
     } catch(e){alert("Error: "+e.message);}
@@ -1610,6 +1614,9 @@ function AdminPanel({ onClose, campaigns, setCampaigns }) {
               {/* Info básica */}
               <div className="field-row"><span className="field-label">Nombre de la campaña *</span>
                 <input value={editandoCampana.nombre||""} onChange={e=>setEditandoCampana(p=>({...p,nombre:e.target.value}))} placeholder="Nombre de la campaña"/>
+              </div>
+              <div className="field-row"><span className="field-label">Código CEDIS / SVC (va en las preguntas y en los mensajes de WhatsApp)</span>
+                <input value={editandoCampana.codigo_svc||""} onChange={e=>setEditandoCampana(p=>({...p,codigo_svc:e.target.value.toUpperCase().trim()}))} placeholder="Ej: SMX15"/>
               </div>
               <div className="two-col">
                 <div className="field-row"><span className="field-label">País</span>
@@ -1888,7 +1895,7 @@ function AdminPanel({ onClose, campaigns, setCampaigns }) {
                   <button type="button" className="add-opt-btn" onClick={()=>agregarCategoriaEP(catOtraEP)} style={{whiteSpace:"nowrap",padding:"0 12px"}}>+ Agregar categoría</button>
                 </div>
               </div>
-              <div className="field-row"><span className="field-label">Tarifa auxiliar diario</span><input value={editandoPropuesta.propuesta_auxiliar||""} onChange={e=>updEP("propuesta_auxiliar",e.target.value)} placeholder="$300 MXN por día"/></div>
+              <div className="field-row"><span className="field-label">Texto sobre auxiliares (va bajo las tarifas)</span><input value={editandoPropuesta.propuesta_auxiliar||""} onChange={e=>updEP("propuesta_auxiliar",e.target.value)} placeholder={AVISO_AUXILIARES_DEFAULT}/></div>
               <div className="two-col">
                 <div className="field-row"><span className="field-label">NS mínimo</span><input value={editandoPropuesta.propuesta_ns_minimo||""} onChange={e=>updEP("propuesta_ns_minimo",e.target.value)} placeholder="99.00%"/></div>
                 <div className="field-row"><span className="field-label">NS excelente</span><input value={editandoPropuesta.propuesta_ns_excelente||""} onChange={e=>updEP("propuesta_ns_excelente",e.target.value)} placeholder="99.50% - 100%"/></div>
@@ -1908,6 +1915,9 @@ function AdminPanel({ onClose, campaigns, setCampaigns }) {
               </div>
               <div className="field-row"><span className="field-label">Requisitos (uno por línea)</span>
                 <textarea value={editandoPropuesta.propuesta_requisitos||""} onChange={e=>updEP("propuesta_requisitos",e.target.value)} style={{height:100}} placeholder="Carta de no antecedentes penales&#10;Licencia vigente..."/>
+              </div>
+              <div className="field-row"><span className="field-label">¿Qué te ofrecemos? (uno por línea; si se deja vacío se muestran los 4 de siempre)</span>
+                <textarea value={editandoPropuesta.propuesta_beneficios||""} onChange={e=>updEP("propuesta_beneficios",e.target.value)} style={{height:90}} placeholder={BENEFICIOS_DEFAULT.join("\n")}/>
               </div>
               <div className="field-row"><span className="field-label">Notas adicionales</span>
                 <textarea value={editandoPropuesta.propuesta_notas||""} onChange={e=>updEP("propuesta_notas",e.target.value)} style={{height:60}} placeholder="Condiciones especiales..."/>
@@ -2776,7 +2786,7 @@ function newField() {
 }
 
 function NuevaCampana({ campaigns, setCampaigns, onDone }) {
-  const empty={nombre:"",pais:"Chile",vehiculos:[],volumen_m3:"",cantidad:"",zona:"",factura:"Sí requiere factura",modalidad_pago:"Semanal",disponibilidad:"Diurno",experiencia_anios:"0",ingreso_rango:"",descripcion:"",fecha_inicio:"",fecha_fin:""};
+  const empty={nombre:"",codigo_svc:"",pais:"Chile",vehiculos:[],volumen_m3:"",cantidad:"",zona:"",factura:"Sí requiere factura",modalidad_pago:"Semanal",disponibilidad:"Diurno",experiencia_anios:"0",ingreso_rango:"",descripcion:"",fecha_inicio:"",fecha_fin:""};
   const emptyPropuesta={
     cliente:"",cedis:"",horario:"Por confirmar",entregas:"80-100",
     devolucion:"Mismo SVC hasta las 22:00 hrs",
@@ -2784,12 +2794,13 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
       {categoria:"Large Van",tramos:{"0-100":"","101-150":"","151-200":"","201-250":"","251+":""}},
       {categoria:"Small Van",tramos:{"0-100":"","101-150":"","151-200":"","201-250":"","251+":""}},
     ],
-    auxiliar:"$300 MXN por día",
+    auxiliar:AVISO_AUXILIARES_DEFAULT,
     ns_minimo:"99.00%",ns_excelente:"99.50% - 100%",
     ns_premio:"5% sobre tarifa diaria",ns_castigo:"3% sobre tarifa base",
     semana_retenida:true,vigencia:"12 meses",
     requisitos:"Carta de no antecedentes penales vigente\nHistorial de conductor\nLicencia de manejo vigente\nPermiso de Paquetería\nEquipo GPS (cargo al prestador)\nZapatos de seguridad\nTeléfono con plan de voz y datos",
-    notas:""
+    notas:"",
+    beneficios:BENEFICIOS_DEFAULT.join("\n")
   };
   const [f,setF]=useState(empty);
   const [propuesta,setPropuesta]=useState(emptyPropuesta);
@@ -2848,7 +2859,7 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
       const autoOn=!f.fecha_inicio||new Date(f.fecha_inicio)<=new Date();
       const scoreMax=totalScore();
       const {data:camp,error}=await sb.from("campanas").insert({
-        nombre:f.nombre,pais:f.pais,vehiculo:f.vehiculos.join(" / ")||null,
+        nombre:f.nombre,codigo_svc:f.codigo_svc||null,pais:f.pais,vehiculo:f.vehiculos.join(" / ")||null,
         volumen_m3:f.volumen_m3||null,cantidad:parseInt(f.cantidad)||null,
         zona:f.zona||null,factura:f.factura.includes("Sí")?"Sí":"No",
         modalidad_pago:f.modalidad_pago,disponibilidad:f.disponibilidad,
@@ -2864,6 +2875,7 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
         propuesta_ns_castigo:propuesta.ns_castigo,propuesta_semana_retenida:propuesta.semana_retenida,
         propuesta_vigencia:propuesta.vigencia,propuesta_requisitos:propuesta.requisitos,
         propuesta_notas:propuesta.notas,
+        propuesta_beneficios:propuesta.beneficios||"",propuesta_version:1,
       }).select().single();
       if(error)throw error;
       const valid=scoreFields.filter(sf=>sf.variable&&sf.pregunta);
@@ -2905,6 +2917,7 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
         <div className="form-card">
           <div className="form-title">Información general</div>
           <div className="field-row"><span className="field-label">Nombre de la campaña</span><input value={f.nombre} onChange={e=>upd("nombre",e.target.value)} placeholder="Ej: MELI Querétaro Large Van"/></div>
+          <div className="field-row"><span className="field-label">Código CEDIS / SVC (va en las preguntas y en los mensajes de WhatsApp)</span><input value={f.codigo_svc} onChange={e=>upd("codigo_svc",e.target.value.toUpperCase().trim())} placeholder="Ej: SMX15"/></div>
           <div className="two-col">
             <div className="field-row"><span className="field-label">País</span><select value={f.pais} onChange={e=>upd("pais",e.target.value)}><option>Chile</option><option>México</option></select></div>
             <div className="field-row">
@@ -3045,7 +3058,7 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
               <button type="button" className="add-opt-btn" onClick={()=>agregarCategoria(catOtra)} style={{whiteSpace:"nowrap",padding:"0 12px"}}>+ Agregar categoría</button>
             </div>
           </div>
-          <div className="field-row" style={{marginTop:12}}><span className="field-label">Tarifa auxiliar diario</span><input value={propuesta.auxiliar} onChange={e=>updP("auxiliar",e.target.value)} placeholder="$300 MXN por día"/></div>
+          <div className="field-row" style={{marginTop:12}}><span className="field-label">Texto sobre auxiliares (va bajo las tarifas)</span><input value={propuesta.auxiliar} onChange={e=>updP("auxiliar",e.target.value)} placeholder={AVISO_AUXILIARES_DEFAULT}/></div>
           <div style={{marginTop:16,padding:"12px 14px",background:"#f8f9fa",borderRadius:10,marginBottom:8}}>
             <span className="field-label" style={{fontSize:13,fontWeight:700,color:"#1a1a1a",marginBottom:10,display:"block"}}>Nivel de servicio</span>
             <div className="two-col">
@@ -3071,6 +3084,9 @@ function NuevaCampana({ campaigns, setCampaigns, onDone }) {
           </div>
           <div className="field-row"><span className="field-label">Requisitos del prestador (uno por línea)</span>
             <textarea value={propuesta.requisitos} onChange={e=>updP("requisitos",e.target.value)} style={{height:120}} placeholder="Carta de no antecedentes penales&#10;Licencia vigente..."/>
+          </div>
+          <div className="field-row"><span className="field-label">¿Qué te ofrecemos? (uno por línea)</span>
+            <textarea value={propuesta.beneficios} onChange={e=>updP("beneficios",e.target.value)} style={{height:90}}/>
           </div>
           <div className="field-row"><span className="field-label">Notas adicionales</span>
             <textarea value={propuesta.notas} onChange={e=>updP("notas",e.target.value)} style={{height:60}} placeholder="Condiciones especiales de esta campaña..."/>
@@ -4633,6 +4649,1728 @@ function ViewPropuesta() {
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// FLUJO NUEVO DE POSTULACIÓN · MÉXICO (maquetas de Marketing, dic-2026) — EN PRUEBA
+// Se activa entrando con ?nuevo=1 (queda guardado en este navegador). ?nuevo=0 lo apaga.
+// Para abrirlo a todos los prospectos: FLUJO_NUEVO_PARA_TODOS = true.
+// El admin se abre con ?admin=1.
+// ═══════════════════════════════════════════════════════════════════════════════
+const FLUJO_NUEVO_PARA_TODOS = false;
+// Avisos a personas reales (correos al equipo, WhatsApp a prospectos): apagados mientras se prueba
+const AVISOS_FLUJO_NUEVO = false;
+
+const LOGO_PORTAL = "data:image/png;base64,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";
+
+const AVISO_AUXILIARES_DEFAULT = "Las tarifas de auxiliares se evalúan y validan con el supervisor de la operación según cliente, tipo de ruta, servicio y zona.";
+const BENEFICIOS_DEFAULT = ["Ingresos semanales","Pagos puntuales","Ingreso directo, sin intermediarios","App + portal con tus pagos y facturas"];
+const CANALES_CAPTACION = ["whatsapp","facebook","instagram","referidos","web"];
+const RANGOS_TARIFA = [["0-100","0-100 km"],["101-150","101-150 km"],["151-200","151-200 km"],["201-250","201-250 km"],["251+","251+ km"]];
+const ETAPAS_FORMULARIO_COMPLETO = ["Proceso Interno de Certificaciones","Stand By Certificaciones","Postulante Aprobado"];
+
+function flujoNuevoActivo() {
+  if (FLUJO_NUEVO_PARA_TODOS) return true;
+  try {
+    const p = new URLSearchParams(window.location.search).get("nuevo");
+    if (p === "1") sessionStorage.setItem("bt_flujo_nuevo", "1");
+    if (p === "0") sessionStorage.removeItem("bt_flujo_nuevo");
+    return sessionStorage.getItem("bt_flujo_nuevo") === "1";
+  } catch (_) {
+    return new URLSearchParams(window.location.search).get("nuevo") === "1";
+  }
+}
+
+// Canal de captación: se lee del link, se guarda en la sesión y no se muestra en pantalla
+function guardarCanalSesion() {
+  const c = (new URLSearchParams(window.location.search).get("canal") || "").toLowerCase();
+  if (CANALES_CAPTACION.includes(c)) { try { sessionStorage.setItem("bt_canal", c); } catch (_) {} }
+}
+function leerCanalSesion() {
+  try { return sessionStorage.getItem("bt_canal") || "portal"; } catch (_) { return "portal"; }
+}
+function leerSesionJSON(clave) {
+  try { return JSON.parse(sessionStorage.getItem(clave)); } catch (_) { return null; }
+}
+function guardarSesionJSON(clave, valor) {
+  try { sessionStorage.setItem(clave, JSON.stringify(valor)); } catch (_) {}
+}
+
+// Analítica del portal (tabla portal_eventos). Nunca frena al prospecto si falla.
+async function registrarEvento(evento, { campana_id = null, lead_id = null, datos = null } = {}) {
+  try { await sb.from("portal_eventos").insert({ evento, campana_id, lead_id, canal: leerCanalSesion(), datos }); } catch (_) {}
+}
+
+function diasParaCierre(fecha) {
+  if (!fecha) return null;
+  const ms = new Date(fecha + "T23:59:59") - new Date();
+  return Math.max(0, Math.ceil(ms / 86400000));
+}
+function textoDias(d) { return d + (d === 1 ? " día" : " días"); }
+function generarToken() {
+  try { return crypto.randomUUID().replace(/-/g, ""); }
+  catch (_) { return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(""); }
+}
+function generarCodigoPostulacion() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return "BT-" + Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+}
+function numeroTarifa(v) {
+  const n = Number(String(v ?? "").replace(/[^\d.]/g, ""));
+  return isFinite(n) ? n : 0;
+}
+function textoAuxiliares(aux) {
+  const t = (aux || "").trim();
+  if (!t) return AVISO_AUXILIARES_DEFAULT;
+  return t.includes("$") ? "Auxiliar: " + t : t;
+}
+
+const cssPortal = `
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&display=swap');
+.portal{--pn:#1C3A6E;--po:#F47B20;--pl:#E1E4EA;--pi:#1A1F2B;--pm:#5F6878;--pe:#C0392B;--pg:#17704A;--pc:#D9480F;
+  position:relative;min-height:100vh;background:#F0F1F5;color:var(--pi);
+  font:400 14px/1.45 "Instrument Sans","Open Sans",system-ui,sans-serif;container-type:inline-size;}
+.portal *,.portal *::before,.portal *::after{box-sizing:border-box;}
+.portal :focus-visible{outline:2px solid var(--po);outline-offset:2px;}
+.portal button{font-family:inherit;}
+.portal input[type=checkbox]{width:auto;}
+/* Encabezados */
+.p-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 18px;background:var(--pn);color:#fff;}
+.bt-logo{display:inline-block;height:22px;aspect-ratio:251/66;background:url(${LOGO_PORTAL}) left center/contain no-repeat;}
+.p-logo{display:inline-flex;align-items:center;gap:8px;}
+.p-logo__t{font-size:16px;font-weight:600;color:#fff;}
+.p-pills{display:flex;align-items:center;flex-wrap:wrap;gap:6px;}
+.p-pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.45;color:#fff;background:var(--po);border:1px solid var(--po);}
+.p-pill--out{background:transparent;border-color:rgba(255,255,255,.55);cursor:pointer;}
+.p-pill--out:hover{background:rgba(255,255,255,.12);}
+.portal .p-pill--out:focus-visible{outline-color:#fff;}
+.p-sub{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 18px;font-weight:600;background:#fff;border-bottom:1px solid var(--pl);}
+.p-back{padding:0;cursor:pointer;background:none;border:0;font-size:14px;font-weight:500;color:var(--pn);}
+/* Estructura */
+.p-body{display:block;max-width:840px;margin:0 auto;padding:26px 18px 96px;}
+.p-body--narrow{max-width:440px;}
+.p-body--ficha{padding-bottom:24px;}
+.p-h{margin:0;font-size:20px;font-weight:700;line-height:1.2;color:var(--pi);}
+.p-muted{margin:4px 0 0;font-size:13px;color:var(--pm);}
+.center{text-align:center;}
+.p-progress{margin-bottom:14px;}
+.p-progress__lbl{margin-bottom:6px;font-size:12.5px;font-weight:600;color:var(--pn);}
+.p-progress__segs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;}
+.p-progress__segs i{height:5px;border-radius:3px;background:#D8DDE6;}
+.p-progress__segs i.is-on{background:var(--po);}
+/* 1 · Selector de país */
+.p-countries{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px;}
+.p-country{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 12px;text-align:center;cursor:pointer;background:#fff;color:var(--pi);border:1.5px solid var(--pl);border-radius:14px;transition:border-color .15s,box-shadow .15s;}
+.p-country strong{font-size:15px;}
+.p-country small{font-size:11px;color:inherit;}
+.p-country:hover{border-color:var(--po);}
+.p-country.is-on{border-color:var(--po);box-shadow:0 0 0 3px rgba(244,123,32,.15);}
+.p-country.is-on .p-sel{color:var(--po);font-weight:600;}
+.p-country.is-off{background:#F6F7F9;color:#9AA1AD;cursor:default;}
+.p-country.is-off:hover{border-color:var(--pl);}
+.flag{display:flex;width:56px;height:38px;border-radius:4px;overflow:hidden;}
+.flag--mx i{flex:1;}
+.flag--mx i:nth-child(1){background:#006847;}
+.flag--mx i:nth-child(2){background:#fff;box-shadow:inset 0 1px 0 #E5E5E5,inset 0 -1px 0 #E5E5E5;}
+.flag--mx i:nth-child(3){background:#CE1126;}
+.flag--cl{background:linear-gradient(#C2C6CE 50%,#A9AEB7 50%);}
+/* Tarjetas y campos */
+.p-card{margin-top:16px;padding:18px;background:#fff;border:1px solid var(--pl);border-radius:14px;}
+.p-progress + .p-card{margin-top:0;}
+.p-card--blue{background:#EEF3FD;border-color:#CFDCF5;}
+.p-card__t{margin:0 0 4px;font-size:15px;font-weight:700;line-height:1.3;color:var(--pi);}
+.portal .p-in{width:100%;min-width:0;padding:10px 12px;font-family:inherit;font-size:14px;color:var(--pi);background:#fff;border:1px solid #D5D9E1;border-radius:9px;}
+.portal .p-in::placeholder{color:#9AA1AD;}
+.portal .p-in.is-error{border-color:var(--pe);}
+.portal textarea.p-in{height:auto;resize:vertical;}
+.p-estado .p-in{margin-top:12px;}
+.p-row{display:flex;gap:8px;margin-top:8px;}
+.p-row .p-in{margin-top:0!important;}
+.p-mini{padding:6px 10px;white-space:nowrap;cursor:pointer;font-size:12px;font-weight:600;color:var(--pn);background:#fff;border:1.5px solid var(--pl);border-radius:8px;}
+.p-mini:hover{background:#F7F8FA;}
+.p-row .p-mini{padding:0 16px;}
+.p-mini--o:hover{background:#E06F17;}
+.p-mini--o{background:var(--po);border-color:var(--po);color:#fff;}
+.p-mini:disabled{opacity:.55;cursor:not-allowed;}
+.p-phone{display:flex;margin-top:12px;}
+.p-field .p-phone{margin-top:0;}
+.p-phone span{padding:10px;white-space:nowrap;font-weight:700;font-size:13px;color:var(--pn);background:#EEF3FD;border:1px solid #D5D9E1;border-right:0;border-radius:9px 0 0 9px;}
+.p-card--blue .p-phone span{background:#fff;}
+.portal .p-phone .p-in{border-radius:0 9px 9px 0;}
+.p-btn{display:block;width:100%;margin-top:14px;padding:13px 16px;font-size:14px;font-weight:600;text-align:center;cursor:pointer;color:#fff;background:var(--po);border:1.5px solid var(--po);border-radius:10px;transition:background .15s;}
+.p-btn:hover{background:#E06F17;}
+.p-btn--navy{background:var(--pn);border-color:var(--pn);}
+.p-btn--navy:hover{background:#15305C;}
+.p-btn--ghost{color:var(--pn);background:#fff;border-color:var(--pl);}
+.p-btn--ghost:hover{background:#F7F8FA;}
+.p-btn:disabled{opacity:.55;cursor:not-allowed;}
+.p-msg{margin:10px 0 0;font-size:12.5px;color:var(--pn);}
+.p-msg.is-error{color:var(--pe);}
+.p-link{font-weight:700;color:var(--pn);text-decoration:underline;}
+/* 2 · Campañas */
+.p-empty{margin:16px 0 0;padding:22px 18px;text-align:center;font-size:13px;color:var(--pm);background:#fff;border:1px dashed var(--pl);border-radius:14px;}
+.p-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px;}
+.p-grid3 .p-card{margin-top:0;}
+.p-camp{display:flex;flex-direction:column;}
+.p-camp__h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+.p-camp__name{margin:0;font-size:14px;font-weight:700;line-height:1.45;color:var(--pi);}
+.p-days{padding:2px 8px;white-space:nowrap;font-size:11px;font-weight:500;color:#2B5CB8;background:#E3ECFB;border-radius:999px;}
+.p-chip{display:inline-block;margin:6px 4px 0 0;padding:3px 8px;font-size:11.5px;color:#3A4250;background:#F0F1F5;border-radius:6px;}
+.p-close{margin:10px 0 14px;font-size:12px;color:var(--pc);}
+.p-camp .p-btn{margin-top:auto;}
+/* 3 · Ficha */
+.p-dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px;margin:12px 0 0;}
+.p-dl dt{font-size:12px;color:var(--pm);}
+.p-dl dd{margin:2px 0 0;font-size:14px;}
+.p-desc{margin:14px 0 0;font-size:13px;color:var(--pm);white-space:pre-line;}
+.p-desc strong{color:#3A4250;}
+.p-prop__t{margin:0 0 14px;font-size:20px;font-weight:700;line-height:1.3;color:var(--pi);}
+.p-sec{margin:18px 0 10px;padding-left:8px;border-left:3px solid var(--po);font-size:14px;font-weight:700;line-height:1.45;color:var(--pi);}
+.p-prop__t + .p-sec{margin-top:4px;}
+.p-cond{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.p-cond div{padding:8px 10px;font-size:12px;color:var(--pm);background:#F7F8FA;border-radius:8px;}
+.p-cond b{display:block;font-size:13px;color:var(--pi);}
+.p-tw{margin-top:6px;overflow-x:auto;border:1px solid var(--pl);border-radius:12px;}
+.p-table{width:100%;min-width:520px;border-collapse:collapse;font-size:13px;}
+.p-table th{padding:10px;white-space:nowrap;text-align:center;font-weight:600;color:#fff;background:var(--pn);}
+.p-table td{padding:10px;white-space:nowrap;text-align:center;font-weight:600;border-top:1px solid var(--pl);}
+.p-table th:first-child,.p-table td:first-child{text-align:left;}
+.p-foot{margin:8px 0 0;font-size:11.5px;color:var(--pm);}
+.p-sla{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.p-sla div{padding:14px;text-align:center;border-radius:12px;font-size:11px;font-weight:700;color:var(--pm);background:#F0F2F6;border:1px solid transparent;}
+.p-sla b{display:block;margin-top:4px;font-size:22px;color:var(--pn);}
+.p-sla small{display:block;margin-top:2px;font-size:11.5px;font-weight:500;}
+.p-sla .is-top{color:var(--pg);background:#EAFBF0;border-color:#A9E5BE;}
+.p-sla .is-top b{color:var(--pg);}
+.p-warn{margin:10px 0 0;padding:12px 14px;font-size:13px;color:#7A4A06;background:#FFFBEA;border:1px solid #F6E3A0;border-radius:12px;}
+.p-list{display:grid;gap:6px;margin:0;padding:0;list-style:none;}
+.p-list li{display:flex;gap:8px;font-size:13.5px;}
+.p-list li::before{content:"✓";font-weight:700;color:#1F9D55;}
+.p-list li.is-hl{padding:6px 8px;font-weight:600;background:#FFF4EA;border-radius:8px;}
+.p-offer{margin-top:16px;padding:12px 14px;font-size:13px;color:var(--pn);background:#EEF6FD;border:1px solid #CFE3F5;border-radius:12px;}
+.p-offer span{display:inline-block;margin:6px 6px 0 0;padding:3px 10px;font-size:12px;font-weight:600;background:#fff;border-radius:999px;}
+.p-note{margin-top:12px;padding:12px 14px;font-size:13px;color:var(--pn);background:#EEF3FD;border:1px solid #CFDCF5;border-radius:12px;white-space:pre-line;}
+.p-sticky{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 18px;background:rgba(255,255,255,.97);border-top:1px solid var(--pl);box-shadow:0 -6px 16px rgba(0,0,0,.07);}
+.p-sticky .p-btn{margin-top:0;flex:2 1 220px;}
+.p-sticky .p-btn--ghost{flex:1 1 160px;}
+.p-micro{margin:8px 0 0;font-size:12px;text-align:center;color:var(--pm);}
+.p-sticky .p-micro{width:100%;margin:0;}
+/* Ventanas: Tengo dudas y Aviso de privacidad */
+/* margin:auto centra las ventanas: el estilo general del portal pone margin:0 a todo */
+.p-dlg,.p-aviso{margin:auto;max-height:calc(100dvh - 28px);overflow:auto;}
+.p-dlg{width:min(360px,calc(100% - 28px));padding:18px;color:var(--pi);background:#fff;border:0;border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.3);}
+.p-dlg::backdrop{background:rgba(10,20,35,.5);}
+.p-dlg__t{margin:0 0 4px;font-size:16px;font-weight:700;line-height:1.3;color:var(--pi);}
+.p-dlg__t--ok{color:var(--pg);}
+.p-dlg__ok{text-align:center;}
+.p-field{display:flex;flex-direction:column;gap:5px;min-width:0;}
+.p-dlg .p-field{margin-top:10px;}
+.p-field label{font-size:12.5px;font-weight:500;color:#3A4250;}
+.p-dlg .p-btn--ghost{margin-top:8px;}
+.p-check{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;color:#3A4250;cursor:pointer;}
+.p-dlg .p-check{margin-top:12px;font-size:12.5px;}
+.p-check input{flex:none;margin-top:2px;}
+.p-aviso{position:relative;width:min(360px,calc(100% - 28px));padding:20px 18px 18px;color:var(--pi);background:#fff;border:0;border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.3);}
+.p-aviso::backdrop{background:rgba(10,20,35,.5);}
+.p-aviso h2{margin:0 36px 10px 0;font-size:16px;font-weight:700;line-height:1.3;color:var(--pn);}
+.p-aviso p{margin:0;font-size:13.5px;line-height:1.55;color:var(--pi);}
+.p-aviso p + p{margin-top:10px;}
+.p-x{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:30px;height:30px;font-size:15px;color:var(--pm);background:#F1F3F6;border:0;border-radius:50%;cursor:pointer;}
+.p-ic{display:grid;place-items:center;width:64px;height:64px;margin:6px auto 12px;font-size:28px;font-weight:700;color:var(--pg);background:#DDF5E6;border-radius:50%;}
+.p-respuesta{margin:0 0 16px!important;}
+.p-quote{font-style:italic;}
+.p-answer{margin:8px 0 0;font-size:13.5px;white-space:pre-line;}
+@container (max-width:720px){.p-grid3{grid-template-columns:1fr 1fr;}}
+@container (max-width:520px){
+  .p-grid3{grid-template-columns:1fr;}
+  .p-body{padding:20px 14px 96px;}
+  .p-body--ficha{padding-bottom:24px;}
+  .p-dl,.p-cond,.p-sla{grid-template-columns:1fr;}
+}
+`;
+
+// ─── Piezas compartidas ───────────────────────────────────────────────────────
+function Progreso({ paso, texto }) {
+  return (
+    <div className="p-progress" role="img" aria-label={`Paso ${paso} de 3: ${texto}`}>
+      <div className="p-progress__lbl">Paso {paso} de 3: {texto}</div>
+      <div className="p-progress__segs">{[1, 2, 3].map(i => <i key={i} className={i <= paso ? "is-on" : ""} />)}</div>
+    </div>
+  );
+}
+
+// <dialog> nativo: se abre sobre la página, se cierra con Esc
+function Ventana({ abierto, onCerrar, className, labelledBy, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (abierto && !d.open) { try { d.showModal(); } catch (_) { d.setAttribute("open", ""); } }
+    if (!abierto && d.open) d.close();
+  }, [abierto]);
+  return <dialog ref={ref} className={className} aria-labelledby={labelledBy} onClose={onCerrar}>{children}</dialog>;
+}
+
+function VentanaAvisoPrivacidad({ abierto, onCerrar }) {
+  return (
+    <Ventana abierto={abierto} onCerrar={onCerrar} className="p-aviso" labelledBy="t-privacidad">
+      <button type="button" className="p-x" aria-label="Cerrar" onClick={onCerrar}>✕</button>
+      <h2 id="t-privacidad">Aviso de privacidad</h2>
+      <p>BigTicket México es responsable del tratamiento de tus datos personales. Los usamos para evaluar tu postulación como transportista, validar tu identidad y tu información fiscal, contactarte por WhatsApp y correo sobre tu proceso.</p>
+      <p>Consulta el <a className="p-link" href="https://www.bigticket.cl/privacidadmx" target="_blank" rel="noopener noreferrer">aviso de privacidad integral</a>.</p>
+      <button type="button" className="p-btn" onClick={onCerrar}>Cerrar</button>
+    </Ventana>
+  );
+}
+
+// ─── Pantalla 1 · Inicio: selecciona tu operación ─────────────────────────────
+function ViewInicioNuevo({ onMexico, busqCorreo, setBusqCorreo, busqDoc, setBusqDoc, buscarPostulacion, buscando, errorBusqueda }) {
+  const [wa, setWa] = useState("");
+  const [msg, setMsg] = useState(null); // {texto, error}
+  const [espera, setEspera] = useState(0);
+  const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    if (espera <= 0) return;
+    const t = setTimeout(() => setEspera(s => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [espera]);
+
+  const pedirLink = async (e) => {
+    e.preventDefault();
+    if (wa.length !== 10) { setMsg({ texto: "Escribe tu celular de 10 dígitos.", error: true }); return; }
+    setEnviando(true);
+    // El envío del link lo hace el proceso de mensajes (paso 7). Por ahora queda registrada la solicitud.
+    await registrarEvento("link_solicitado", { datos: { telefono: normalizarTelefono(wa, "México") } });
+    setEnviando(false);
+    // Mismo aviso exista o no la postulación: no revela si el número está registrado
+    setMsg({ texto: "Si tu número tiene una postulación en curso, el link te llega en un minuto.", error: false });
+    setEspera(60);
+  };
+
+  const textoBoton = enviando ? "Enviando…" : espera > 0 ? "Reenviar en 0:" + String(espera).padStart(2, "0") : "Enviarme mi link";
+
+  return (
+    <div className="portal">
+      <header className="p-top"><span className="bt-logo" role="img" aria-label="Bigticket" /></header>
+      <main className="p-body p-body--narrow">
+        <h1 className="p-h center">Selecciona tu operación</h1>
+        <p className="p-muted center">¿En qué país trabajarás?</p>
+
+        <div className="p-countries">
+          <div className="p-country is-off" aria-disabled="true">
+            <span className="flag flag--cl" aria-hidden="true" />
+            <strong>Chile</strong>
+            <small>Postulaciones cerradas por ahora</small>
+          </div>
+          <button type="button" className="p-country is-on" aria-pressed="true" onClick={onMexico}>
+            <span className="flag flag--mx" aria-hidden="true"><i /><i /><i /></span>
+            <strong>México</strong>
+            <small className="p-sel">Seleccionado</small>
+          </button>
+        </div>
+
+        <section className="p-card" aria-labelledby="t-estado">
+          <h2 className="p-card__t" id="t-estado">🔍 Consultar estado de postulación</h2>
+          <p className="p-muted">Ingresa tu correo y RUT (Chile) o CURP (México)</p>
+          <form className="p-estado" noValidate onSubmit={e => { e.preventDefault(); buscarPostulacion(); }}>
+            <input className="p-in" type="email" autoComplete="email" placeholder="Tu correo electrónico" aria-label="Correo electrónico"
+              value={busqCorreo} onChange={e => setBusqCorreo(e.target.value)} />
+            <div className="p-row">
+              <input className="p-in" autoCapitalize="characters" placeholder="RUT (ej: 12345678K) o CURP" aria-label="RUT o CURP"
+                value={busqDoc} onChange={e => setBusqDoc(e.target.value.toUpperCase())} />
+              <button type="submit" className="p-mini p-mini--o" disabled={buscando}>{buscando ? "…" : "Consultar"}</button>
+            </div>
+            {errorBusqueda && <p className="p-msg is-error" role="alert">{errorBusqueda}</p>}
+          </form>
+        </section>
+
+        <section className="p-card p-card--blue" aria-labelledby="t-continuar">
+          <h2 className="p-card__t" id="t-continuar">📋 Continúa tu proceso</h2>
+          <p className="p-muted">¿Ya empezaste tu postulación? Escribe tu WhatsApp y te enviamos al instante un link para continuar donde te quedaste.</p>
+          <form noValidate onSubmit={pedirLink}>
+            <div className="p-phone">
+              <span>MX +52</span>
+              <input className={"p-in" + (msg?.error ? " is-error" : "")} type="tel" inputMode="numeric" maxLength={10}
+                autoComplete="tel-national" placeholder="Celular de 10 dígitos" aria-label="Teléfono WhatsApp" aria-describedby="msg-link"
+                value={wa} onChange={e => { setWa(e.target.value.replace(/\D/g, "").slice(0, 10)); if (msg?.error) setMsg(null); }} />
+            </div>
+            <button type="submit" className="p-btn p-btn--navy" disabled={enviando || espera > 0}>{textoBoton}</button>
+            {msg && <p className={"p-msg" + (msg.error ? " is-error" : "")} id="msg-link" role="status">{msg.texto}</p>}
+          </form>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+// ─── Pantalla 2 · Campañas activas ────────────────────────────────────────────
+function ViewCampanasNuevo({ campaigns, loading, onCambiar, onFicha }) {
+  useEffect(() => { registrarEvento("campanas_vista"); }, []);
+  return (
+    <div className="portal">
+      <header className="p-top">
+        <span className="p-logo">
+          <span className="bt-logo" role="img" aria-label="Bigticket" />
+          <span className="p-logo__t">— Portal terceros</span>
+        </span>
+        <span className="p-pills">
+          <span className="p-pill">México</span>
+          <button type="button" className="p-pill p-pill--out" onClick={onCambiar}>Cambiar</button>
+        </span>
+      </header>
+      <main className="p-body">
+        <h1 className="p-h">Campañas activas</h1>
+        <p className="p-muted">Selecciona una campaña para ver los detalles y postular</p>
+        {loading ? <p className="p-empty">Cargando campañas…</p> :
+          campaigns.length === 0 ? <p className="p-empty">No hay campañas activas por ahora. Vuelve pronto.</p> :
+          <div className="p-grid3" aria-live="polite">
+            {campaigns.map(c => {
+              const d = diasParaCierre(c.fecha_fin);
+              return (
+                <article key={c.id} className="p-card p-camp">
+                  <div className="p-camp__h">
+                    <h2 className="p-camp__name">{c.nombre}</h2>
+                    {d !== null && <span className="p-days">{textoDias(d)}</span>}
+                  </div>
+                  <div>{[c.vehiculo, c.volumen_m3, c.zona, c.disponibilidad].filter(Boolean).map((t, i) => <span key={i} className="p-chip">{t}</span>)}</div>
+                  {c.fecha_fin ? <p className="p-close">Cierra el {c.fecha_fin}</p> : <div style={{ height: 14 }} />}
+                  <button type="button" className="p-btn" onClick={() => onFicha(c)}>Ver detalles y postular</button>
+                </article>
+              );
+            })}
+          </div>}
+      </main>
+    </div>
+  );
+}
+
+// ─── Pantalla 3 · Oferta y propuesta (paso 1 de 3) ────────────────────────────
+function ViewFichaNueva({ camp, sesion, onVolver, onAceptar, onLeadActualizado }) {
+  const [dudasAbierto, setDudasAbierto] = useState(false);
+  const [avisoAbierto, setAvisoAbierto] = useState(false);
+  const [dudasOk, setDudasOk] = useState(false);
+  const [dNombre, setDNombre] = useState("");
+  const [dTel, setDTel] = useState("");
+  const [dPregunta, setDPregunta] = useState("");
+  const [dPriv, setDPriv] = useState(false);
+  const [dError, setDError] = useState(null); // {campo, texto}
+  const [dEnviando, setDEnviando] = useState(false);
+  const lead = sesion?.lead || null;
+  const respuesta = sesion?.respuesta || null;
+
+  useEffect(() => { window.scrollTo(0, 0); registrarEvento("ficha_vista", { campana_id: camp.id, lead_id: lead?.id || null }); }, [camp.id]);
+
+  const d = diasParaCierre(camp.fecha_fin);
+  const detalles = [
+    ["Tipo de vehículo", camp.vehiculo],
+    ["Volumen del vehículo", camp.volumen_m3],
+    ["Cantidad requerida", camp.cantidad ? `${camp.cantidad} vehículos` : null],
+    ["Zona de reparto", camp.zona],
+    ["Facturación", camp.factura],
+    ["Modalidad de pago", camp.modalidad_pago],
+    ["Disponibilidad", camp.disponibilidad],
+    ["Experiencia requerida", camp.experiencia_anios != null ? `${camp.experiencia_anios} año(s)` : null],
+    ["Cierre", camp.fecha_fin ? `${camp.fecha_fin}${d !== null ? ` (${textoDias(d)})` : ""}` : null],
+  ].filter(r => r[1]);
+
+  const condiciones = [
+    ["📍 Dirección CEDIS", camp.propuesta_cedis],
+    ["🕒 Horario", camp.propuesta_horario],
+    ["📦 Entregas estimadas", camp.propuesta_entregas],
+    ["↩️ Devolución", camp.propuesta_devolucion],
+  ].filter(r => r[1]);
+
+  const tarifas = (Array.isArray(camp.propuesta_tarifas) ? camp.propuesta_tarifas : [])
+    .map(t => ({ nombre: t.categoria, valores: RANGOS_TARIFA.map(([k]) => numeroTarifa(t.tramos?.[k])) }))
+    .filter(t => t.nombre && t.valores.some(v => v > 0));
+
+  const requisitos = (camp.propuesta_requisitos || "").split("\n").map(s => s.trim()).filter(Boolean);
+  const beneficios = (camp.propuesta_beneficios || "").split("\n").map(s => s.trim()).filter(Boolean);
+  const ofrecemos = beneficios.length ? beneficios : BENEFICIOS_DEFAULT;
+
+  const aceptar = () => {
+    const aceptacion = { campana: camp.id, version: camp.propuesta_version || 1, fecha: new Date().toISOString() };
+    guardarSesionJSON("bt_aceptacion", aceptacion);
+    registrarEvento("propuesta_aceptada", { campana_id: camp.id, lead_id: lead?.id || null, datos: aceptacion });
+    onAceptar(aceptacion);
+  };
+
+  const abrirDudas = () => {
+    setDudasOk(false); setDError(null); setDudasAbierto(true);
+    registrarEvento("dudas_abierto", { campana_id: camp.id, lead_id: lead?.id || null });
+  };
+
+  const enviarDuda = async (e) => {
+    e.preventDefault();
+    const nombre = dNombre.trim();
+    const pregunta = dPregunta.trim();
+    if (!lead && !nombre) return setDError({ campo: "nombre", texto: "Escribe tu nombre." });
+    if (!lead && dTel.length !== 10) return setDError({ campo: "tel", texto: "Escribe tu celular de 10 dígitos." });
+    if (pregunta.length < 5) return setDError({ campo: "pregunta", texto: "Escribe tu pregunta." });
+    if (!lead && !dPriv) return setDError({ campo: "priv", texto: "Acepta el aviso de privacidad para enviar tu pregunta." });
+    setDError(null);
+    setDEnviando(true);
+    try {
+      const ahora = new Date().toISOString();
+      const fechaTxt = new Date().toLocaleString("es-MX", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      // Junta la pregunta nueva con las anteriores (y su respuesta), para no perder historial
+      const juntar = (prev, resp) => {
+        if (!prev || !prev.trim()) return pregunta;
+        let t = prev.trim();
+        if (resp && resp.trim()) t += `\n↳ Respuesta: ${resp.trim()}`;
+        return `${t}\n\n[${fechaTxt}] ${pregunta}`;
+      };
+      let leadId = lead?.id || null;
+      let leadNombre = lead?.nombre || nombre;
+      let leadTel = lead?.telefono || normalizarTelefono(dTel, "México");
+      if (lead) {
+        const { data: actual } = await sb.from("leads").select("preguntas_prospecto,respuesta_analista_preguntas").eq("id", lead.id).single();
+        const { error } = await sb.from("leads").update({
+          preguntas_prospecto: juntar(actual?.preguntas_prospecto, actual?.respuesta_analista_preguntas),
+          preguntas_prospecto_fecha: ahora, respuesta_analista_preguntas: null, respuesta_analista_fecha: null,
+          ultima_actividad_at: ahora, updated_at: ahora,
+        }).eq("id", lead.id);
+        if (error) throw error;
+      } else {
+        // Sin lead: se busca por WhatsApp y campaña; si no existe, nace en "Nuevo Lead"
+        const { data: previos } = await sb.from("leads").select("id,preguntas_prospecto,respuesta_analista_preguntas")
+          .eq("telefono", leadTel).eq("campana_id", camp.id).order("created_at", { ascending: false }).limit(1);
+        const previo = previos && previos[0];
+        if (previo) {
+          leadId = previo.id;
+          const { error } = await sb.from("leads").update({
+            nombre, preguntas_prospecto: juntar(previo.preguntas_prospecto, previo.respuesta_analista_preguntas),
+            preguntas_prospecto_fecha: ahora, respuesta_analista_preguntas: null, respuesta_analista_fecha: null,
+            privacidad_aceptada_at: ahora, ultima_actividad_at: ahora, updated_at: ahora,
+          }).eq("id", previo.id);
+          if (error) throw error;
+        } else {
+          const { data: nuevo, error } = await sb.from("leads").insert({
+            nombre, telefono: leadTel, pais: "México", canal: leerCanalSesion(),
+            etapa: "Nuevo Lead", origen: `Campaña: ${camp.nombre}`, campana_id: camp.id,
+            tipo_postulacion: "campaña", codigo_postulacion: generarCodigoPostulacion(),
+            preguntas_prospecto: pregunta, preguntas_prospecto_fecha: ahora,
+            privacidad_aceptada_at: ahora, ultima_actividad_at: ahora,
+            token_link: generarToken(), token_vence: new Date(Date.now() + 7 * 86400000).toISOString(),
+          }).select("id").single();
+          if (error) throw error;
+          leadId = nuevo.id;
+        }
+        // Nombre y WhatsApp quedan para precargar el paso 2
+        guardarSesionJSON("bt_contacto", { nombre, whatsapp: dTel, lead_id: leadId });
+      }
+      registrarEvento("pregunta_enviada", { campana_id: camp.id, lead_id: leadId });
+      // Aviso por correo al equipo (Jorge Arellano y Gabriela Aguirre): apagado mientras se prueba
+      if (AVISOS_FLUJO_NUEVO) {
+        fetch("https://bigticket2026.app.n8n.cloud/webhook/notificacion-pregunta-lead", {
+          method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lead_id: leadId, nombre: leadNombre, telefono: leadTel, pais: "México", campana_nombre: camp.nombre, preguntas: pregunta }),
+        }).catch(() => {});
+      }
+      onLeadActualizado && onLeadActualizado();
+      setDPregunta("");
+      setDudasOk(true);
+    } catch (err) {
+      setDError({ campo: null, texto: "No pudimos enviar tu pregunta. Inténtalo de nuevo." });
+    }
+    setDEnviando(false);
+  };
+
+  return (
+    <div className="portal">
+      <header className="p-sub">
+        <button type="button" className="p-back" onClick={onVolver}>← Volver</button>
+        <span>{camp.nombre}</span>
+      </header>
+
+      <main className="p-body p-body--ficha">
+        <Progreso paso={1} texto="Conoce la oferta" />
+
+        {respuesta && (
+          <section className="p-card p-card--blue p-respuesta">
+            <h2 className="p-card__t">💬 Biggy respondió tu pregunta</h2>
+            <p className="p-muted p-quote">“{respuesta.pregunta}”</p>
+            <p className="p-answer">{respuesta.texto}</p>
+            <p className="p-muted" style={{ marginTop: 8 }}>¿Todo claro? Toca “Acepto y quiero postular” aquí abajo.</p>
+          </section>
+        )}
+
+        <section className="p-card">
+          <h2 className="p-card__t">Detalles de la campaña</h2>
+          <dl className="p-dl">
+            {detalles.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          </dl>
+          {camp.descripcion && <p className="p-desc"><strong>Descripción</strong><br />{camp.descripcion}</p>}
+        </section>
+
+        <section className="p-card">
+          <h2 className="p-prop__t">Propuesta económica</h2>
+          {!camp.propuesta_cedis && tarifas.length === 0 ? (
+            <p className="p-muted">La propuesta de esta campaña aún no está cargada. Puedes enviarnos tus dudas.</p>
+          ) : (<>
+            {condiciones.length > 0 && <>
+              <h3 className="p-sec">Condiciones generales de la operación</h3>
+              <div className="p-cond">{condiciones.map(([k, v]) => <div key={k}>{k}<b>{v}</b></div>)}</div>
+            </>}
+
+            {tarifas.length > 0 && <>
+              <h3 className="p-sec">Tarifas por jornada</h3>
+              <div className="p-tw" tabIndex={0} role="region" aria-label="Tarifas por jornada">
+                <table className="p-table">
+                  <thead><tr><th scope="col">Categoría</th>{RANGOS_TARIFA.map(([k, l]) => <th key={k} scope="col">{l}</th>)}</tr></thead>
+                  <tbody>{tarifas.map(t => (
+                    <tr key={t.nombre}><td>{t.nombre}</td>{t.valores.map((v, i) => <td key={i}>{v > 0 ? "$ " + v.toLocaleString("es-MX") : "—"}</td>)}</tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <p className="p-foot">*Valores netos + IVA. {textoAuxiliares(camp.propuesta_auxiliar)}</p>
+            </>}
+
+            <h3 className="p-sec">Nivel de servicio</h3>
+            <div className="p-sla">
+              <div>Mínimo exigido<b>{camp.propuesta_ns_minimo || "99.00%"}</b></div>
+              <div className="is-top">Excelente 🏆<b>{camp.propuesta_ns_excelente || "99.50% – 100%"}</b><small>Premio: {camp.propuesta_ns_premio || "5% sobre tarifa diaria"}</small></div>
+            </div>
+            <p className="p-warn">⚠️ <strong>Castigo:</strong> Las rutas que posean un nivel de domicilios visitados inferior al 99,5% y un nivel de servicio inferior al 95%, tendrán un castigo del {camp.propuesta_ns_castigo || "3% sobre la tarifa base del viaje"}.</p>
+
+            <h3 className="p-sec">Condiciones de pago</h3>
+            <ul className="p-list">
+              <li>Pago semanal cada viernes</li>
+              <li>Transferencia bancaria, previa emisión de CFDI</li>
+              {camp.propuesta_semana_retenida && <li className="is-hl">Semana retenida al inicio como garantía</li>}
+              <li>Vigencia del contrato: {camp.propuesta_vigencia || "12 meses"}, condicionado al cumplimiento de los niveles de servicio</li>
+            </ul>
+
+            {requisitos.length > 0 && <>
+              <h3 className="p-sec">Requisitos del prestador</h3>
+              <ul className="p-list">{requisitos.map((r, i) => <li key={i}>{r}</li>)}</ul>
+            </>}
+
+            <div className="p-offer">
+              <strong>¿Qué te ofrecemos?</strong><br />
+              {ofrecemos.map((b, i) => <span key={i}>{b}</span>)}
+            </div>
+
+            {camp.propuesta_notas && <p className="p-note"><strong>📌 Nota:</strong> {camp.propuesta_notas}</p>}
+          </>)}
+        </section>
+      </main>
+
+      <div className="p-sticky">
+        <button type="button" className="p-btn" onClick={aceptar}>Acepto y quiero postular</button>
+        <button type="button" className="p-btn p-btn--ghost" onClick={abrirDudas}>Tengo dudas</button>
+        <p className="p-micro">Al aceptar respondes 3 preguntas y completas tus datos.</p>
+      </div>
+
+      <Ventana abierto={dudasAbierto} onCerrar={() => setDudasAbierto(false)} className="p-dlg" labelledBy="t-dudas">
+        {!dudasOk ? (
+          <div>
+            <h2 className="p-dlg__t" id="t-dudas">¿Tienes dudas?</h2>
+            <p className="p-muted">Escríbenos tu pregunta sobre {camp.nombre} y te respondemos por WhatsApp.</p>
+            <form noValidate onSubmit={enviarDuda}>
+              {!lead && <>
+                <div className="p-field">
+                  <label htmlFor="in-nombre">Nombre(s) *</label>
+                  <input className={"p-in" + (dError?.campo === "nombre" ? " is-error" : "")} id="in-nombre" autoComplete="given-name" placeholder="Tu nombre"
+                    value={dNombre} onChange={e => { setDNombre(e.target.value); setDError(null); }} />
+                </div>
+                <div className="p-field">
+                  <label htmlFor="in-tel">Teléfono WhatsApp *</label>
+                  <div className="p-phone"><span>MX +52</span>
+                    <input className={"p-in" + (dError?.campo === "tel" ? " is-error" : "")} id="in-tel" type="tel" inputMode="numeric" maxLength={10}
+                      autoComplete="tel-national" placeholder="Celular de 10 dígitos"
+                      value={dTel} onChange={e => { setDTel(e.target.value.replace(/\D/g, "").slice(0, 10)); setDError(null); }} />
+                  </div>
+                </div>
+              </>}
+              <div className="p-field">
+                <label htmlFor="in-pregunta">Tu pregunta *</label>
+                <textarea className={"p-in" + (dError?.campo === "pregunta" ? " is-error" : "")} id="in-pregunta" rows={3} maxLength={500}
+                  placeholder="Ej: ¿El pago incluye combustible?" value={dPregunta} onChange={e => { setDPregunta(e.target.value); setDError(null); }} />
+              </div>
+              {!lead && (
+                <label className="p-check">
+                  <input type="checkbox" checked={dPriv} onChange={e => { setDPriv(e.target.checked); setDError(null); }} aria-required="true" />
+                  <span>Acepto que Bigticket use estos datos y documentos para evaluar mi alta como transportista y contactarme. Ver <a className="p-link" href="#" onClick={e => { e.preventDefault(); setAvisoAbierto(true); }}>Aviso de privacidad</a>. *</span>
+                </label>
+              )}
+              {dError && <p className="p-msg is-error" role="alert">{dError.texto}</p>}
+              <button type="submit" className="p-btn" disabled={dEnviando}>{dEnviando ? "Enviando…" : "Enviar pregunta"}</button>
+              <button type="button" className="p-btn p-btn--ghost" onClick={() => setDudasAbierto(false)}>Seguir viendo la oferta</button>
+            </form>
+          </div>
+        ) : (
+          <div className="p-dlg__ok">
+            <div className="p-ic" aria-hidden="true">✓</div>
+            <h2 className="p-dlg__t p-dlg__t--ok">¡Recibimos tu pregunta!</h2>
+            <p className="p-muted">Te respondemos por WhatsApp. Mientras tanto, puedes seguir revisando la oferta.</p>
+            <button type="button" className="p-btn" onClick={() => setDudasAbierto(false)}>Seguir viendo la oferta</button>
+          </div>
+        )}
+      </Ventana>
+
+      <VentanaAvisoPrivacidad abierto={avisoAbierto} onCerrar={() => setAvisoAbierto(false)} />
+    </div>
+  );
+}
+
+// ─── Pasos 2 y 3, Listo y otra campaña (flujo nuevo) ──────────────────────────
+const cssPortalPasos = `
+.portal [hidden]{display:none!important;}
+.p-accepted{margin:0 0 14px;padding:10px 14px;font-size:13px;font-weight:600;color:var(--pg);background:#E3F3EA;border-radius:12px;}
+.p-card__t--2{margin:20px 0 12px;}
+.p-card__sub{margin:0 0 12px;}
+.p-q{min-width:0;margin:14px 0 0;padding:0;border:0;}
+.p-q legend{padding:0;margin-bottom:4px;font-size:13px;color:#3A4250;}
+.p-opt{display:flex;align-items:center;gap:10px;margin-top:6px;padding:10px 12px;cursor:pointer;background:#fff;border:1px solid var(--pl);border-radius:9px;}
+.p-opt.is-sel{border-color:var(--pn);background:#F7F9FD;}
+.portal .p-opt input,.portal .p-check input{width:auto;flex:none;accent-color:var(--pn);}
+.p-q--const{margin-top:18px;}
+.p-q--const legend{margin-bottom:0;font-weight:700;}
+.p-seg2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}
+.p-seg2__o{position:relative;display:block;padding:10px 12px;cursor:pointer;font-size:13px;background:#fff;border:1.5px solid var(--pl);border-radius:10px;}
+.p-seg2__o input{position:absolute;opacity:0;pointer-events:none;}
+.p-seg2__o small{display:block;font-size:11px;color:var(--pm);}
+.p-seg2__o.is-sel{border-color:var(--pn);background:#EEF3FD;}
+.p-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;}
+.p-lab{font-size:12.5px;font-weight:500;color:#3A4250;}
+.portal .p-in.is-lock{color:#3A4250;background:#F0F2F6;}
+.portal .p-in.is-pre{background:#F5F8FD;}
+.p-hint{font-size:11.5px;font-weight:400;color:var(--pm);}
+.p-err{font-size:11.5px;color:var(--pe);}
+.p-q .p-err{display:block;margin-top:6px;}
+.p-tagp{margin-left:6px;padding:1px 6px;vertical-align:1px;font-size:10px;font-weight:700;color:var(--pg);background:#E3F3EA;border-radius:5px;}
+.p-info{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-size:13px;color:var(--pm);}
+.p-i{display:grid;place-items:center;flex:none;width:20px;height:20px;font:italic 700 12px/1 Georgia,"Times New Roman",serif;color:#fff;background:var(--pn);border-radius:50%;}
+.p-priv .p-err{display:block;margin-top:8px;}
+.p-actions .p-msg,.p-form-msg{text-align:center;}
+/* Pantalla 4B y 6 */
+.p-done{padding:30px 20px;text-align:center;}
+.p-done .p-ic{margin:0 auto 12px;}
+.p-done__t{margin:0 0 4px;font-size:19px;font-weight:700;line-height:1.3;color:var(--pg);}
+.p-done > .p-muted,.p-done__msg .p-muted{font-size:14px;}
+.p-done__box{text-align:left;}
+.p-done__box strong{color:var(--pi);}
+.p-done__otra{margin-top:16px;text-align:left;}
+.p-done__otra .p-muted{margin:0;}
+.p-done__otra strong{color:var(--pi);}
+.p-done__otra .p-btn{margin-top:10px;}
+/* Pantalla 5 */
+.p-card--row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+.p-mini--txt{padding:2px 6px;border-color:transparent;text-decoration:underline;background:transparent;}
+.p-docs__h{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+.p-docs__h .p-card__t{margin:0;}
+.p-docs__h + .p-muted{margin:6px 0 2px;}
+.p-count{padding:5px 10px;font-size:12.5px;font-weight:600;color:#B5520B;background:#FFF4EA;border-radius:8px;}
+.p-count.is-ok{color:var(--pg);background:#E3F3EA;}
+.p-doc{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:8px;padding:10px 12px;background:#fff;border:1px solid var(--pl);border-radius:10px;}
+.p-doc__n{flex:1 1 180px;}
+.p-doc__t{display:block;font-size:13px;font-weight:600;}
+.p-doc__h{display:block;font-size:11.5px;color:var(--pm);word-break:break-all;}
+.p-doc__acts{display:flex;flex-wrap:wrap;gap:6px;}
+.p-doc__ok{display:flex;align-items:center;gap:4px;}
+.p-ok{font-size:12px;font-weight:700;color:var(--pg);}
+.p-doc .p-err{flex-basis:100%;}
+.p-doc.is-busy{opacity:.6;pointer-events:none;}
+.p-check--mt{margin-top:14px;font-size:13px;}
+.p-licencia{margin-top:12px;max-width:320px;}
+.p-card--warn{background:#FFF4EA;border-color:#FBD7B7;}
+.p-card--warn .p-hint{display:block;margin:8px 0 0 26px;}
+.p-actions--2{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-top:14px;}
+.p-actions--2 .p-btn{margin-top:0;}
+.p-actions--2 .p-btn:disabled{opacity:1;background:#F7C39B;border-color:#F7C39B;}
+.p-toast{position:fixed;left:50%;bottom:20px;z-index:5;transform:translateX(-50%);width:max-content;max-width:min(88vw,420px);padding:10px 14px;text-align:center;font-size:12.5px;color:#fff;background:var(--pn);border-radius:10px;box-shadow:0 8px 20px rgba(0,0,0,.2);}
+@container (max-width:520px){.p-grid2{grid-template-columns:1fr;}}
+`;
+
+// Documentos según la constitución. Todos son obligatorios.
+const AYUDA_INE = "Foto sobre superficie oscura, sin flash, con las 4 esquinas visibles";
+const DOCS_POR_TIPO = {
+  fisica: [
+    { tipo: "ine_frente", titulo: "INE (frente) *", ayuda: AYUDA_INE },
+    { tipo: "ine_reverso", titulo: "INE (reverso) *", ayuda: AYUDA_INE },
+    { tipo: "curp", titulo: "CURP *", ayuda: "¿No la tienes? Descárgala gratis en gob.mx/curp" },
+    { tipo: "rfc", titulo: "RFC (Constancia de Situación Fiscal) *", ayuda: "Descárgala en el portal del SAT con tu RFC y contraseña o e.firma" },
+  ],
+  moral: [
+    { tipo: "ine_frente", titulo: "INE del representante legal (frente) *", ayuda: AYUDA_INE },
+    { tipo: "ine_reverso", titulo: "INE del representante legal (reverso) *", ayuda: AYUDA_INE },
+    { tipo: "curp", titulo: "CURP del representante legal *", ayuda: "¿No la tienes? Descárgala gratis en gob.mx/curp" },
+    { tipo: "rfc_representante", titulo: "RFC del Representante legal *", ayuda: "Constancia de Situación Fiscal del representante, descargable en el portal del SAT" },
+    { tipo: "rfc_empresa", titulo: "RFC de la empresa *", ayuda: "Constancia de Situación Fiscal de la empresa, descargable en el portal del SAT" },
+    { tipo: "acta", titulo: "Acta constitutiva *", ayuda: "Documento completo de la empresa, en PDF o fotos legibles" },
+  ],
+};
+const DOC_LICENCIA = { tipo: "licencia", titulo: "Licencia de conducir *", ayuda: "Vigente. Foto del frente, legible y sin reflejos" };
+// Columnas que ya lee Certificación (formulario anterior): se siguen llenando
+const DOC_URL_LEGADO = { ine_frente: "url_ine", curp: "url_curp", rfc: "url_rfc", licencia: "url_licencia" };
+const MAX_MB_DOC = 10;
+
+const REGLAS_PORTAL = {
+  texto: { ok: v => v.length > 0, msg: "Completa este campo." },
+  curp: { ok: v => /^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/.test(v), msg: "Revisa la CURP: son 18 caracteres." },
+  rfc: { ok: v => /^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(v), msg: "Revisa el RFC: son 13 caracteres." },
+  rfcEmpresa: { ok: v => /^[A-ZÑ&]{3}\d{6}[A-Z0-9]{3}$/.test(v), msg: "Revisa el RFC: son 12 caracteres." },
+  tel: { ok: v => /^\d{10}$/.test(v), msg: "Escribe tu celular de 10 dígitos." },
+  correo: { ok: v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), msg: "Escribe un correo válido." },
+  entero: { ok: v => /^[1-9]\d{0,2}$/.test(v), msg: "Indica cuántos vehículos presentarás." },
+};
+const soloDigitos = (v, n) => String(v || "").replace(/\D/g, "").slice(0, n);
+const soloClave = (v, n) => String(v || "").toUpperCase().replace(/[^A-ZÑ&0-9]/g, "").slice(0, n);
+const diezDigitos = tel => String(tel || "").replace(/\D/g, "").slice(-10);
+const svcDe = c => c?.codigo_svc || ((c?.nombre || "").match(/\b([A-Z]{2,5}\d{1,3})\b/) || [])[1] || c?.nombre || "";
+const localidadDe = c => [c?.codigo_svc, c?.zona].filter(Boolean).join(" | ") || c?.nombre || "";
+
+async function cargarPreguntasCampana(campId) {
+  const { data } = await sb.from("campana_variables").select("*").eq("campana_id", campId).order("orden");
+  return (data || []).map(v => ({ ...v, opciones: typeof v.opciones === "string" ? JSON.parse(v.opciones) : (v.opciones || []) }));
+}
+function opcionesPregunta(v) {
+  if (v.tipo === "sino") return [{ valor: "si", label: "Sí" }, { valor: "no", label: "No" }];
+  return (v.opciones || []).map(o => ({ valor: o.valor, label: o.valor }));
+}
+async function registrarCambioEtapa(leadId, anterior, nueva) {
+  if (!leadId || anterior === nueva) return;
+  try { await sb.from("lead_historial").insert({ lead_id: leadId, etapa_anterior: anterior || null, etapa_nueva: nueva }); } catch (_) {}
+}
+async function guardarRespuestasDetalle(leadId, camp, vars, resp) {
+  if (!vars.length) return;
+  const filas = vars.filter(v => resp[v.id] != null && resp[v.id] !== "").map(v => {
+    const r = String(resp[v.id]);
+    const opts = v.opciones || [];
+    let puntaje = 0;
+    if (v.tipo === "sino") puntaje = r === "si" ? (opts[0]?.puntos || 0) : 0;
+    else if (v.tipo === "escala" || v.tipo === "seleccion") puntaje = opts.find(o => o.valor === r)?.puntos || 0;
+    return { lead_id: leadId, campana_id: camp.id, campana_nombre: camp.nombre, pregunta_id: v.id, pregunta: v.pregunta,
+      tipo_pregunta: v.tipo, respuesta: r, puntaje, puntaje_maximo: Math.max(0, ...opts.map(o => o.puntos || 0)) };
+  });
+  try { if (filas.length) await sb.from("lead_respuestas").insert(filas); } catch (_) {}
+}
+
+// Preguntas de la campaña, como radios del diseño nuevo
+function PreguntaPortal({ v, legend, value, onChange, extra, error }) {
+  const opts = [...opcionesPregunta(v), ...(extra || [])];
+  return (
+    <fieldset className="p-q">
+      <legend>{legend || v.pregunta}</legend>
+      {opts.map(o => (
+        <label key={o.valor} className={"p-opt" + (value === o.valor ? " is-sel" : "")}>
+          <input type="radio" name={"q-" + v.id} value={o.valor} checked={value === o.valor} onChange={() => onChange(o.valor)} />{o.label}
+        </label>
+      ))}
+      {error && <span className="p-err">{error}</span>}
+    </fieldset>
+  );
+}
+
+function CampoPortal({ id, label, pre, lock, error, hint, children }) {
+  return (
+    <div className="p-field">
+      {label != null && <label htmlFor={id}>{label}{pre && <span className="p-tagp">Precargado</span>}</label>}
+      {children}
+      {hint && <span className="p-hint">{hint}</span>}
+      {error && <span className="p-err">{error}</span>}
+    </div>
+  );
+}
+
+function TelPortal({ id, value, onChange, error, pre, onBlur }) {
+  return (
+    <div className="p-phone"><span>MX +52</span>
+      <input className={"p-in" + (pre ? " is-pre" : "") + (error ? " is-error" : "")} id={id} type="tel" inputMode="numeric" maxLength={10}
+        autoComplete="tel-national" placeholder="Celular de 10 dígitos" value={value} onBlur={onBlur}
+        onChange={e => onChange(soloDigitos(e.target.value, 10))} />
+    </div>
+  );
+}
+
+function scrollAlPrimerError() {
+  setTimeout(() => {
+    const el = document.querySelector(".portal .p-err");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const inp = document.querySelector(".portal .is-error");
+    if (inp) try { inp.focus({ preventScroll: true }); } catch (_) {}
+  }, 50);
+}
+
+// ─── Pantalla 4 · Preguntas y datos (paso 2 de 3) y cierre 4B ─────────────────
+function ViewPaso2Nuevo({ camp, aceptacion, onVolver, onIrADocumentos }) {
+  const [vars, setVars] = useState(null);
+  const [resp, setResp] = useState({});
+  const [constitucion, setConstitucion] = useState("");
+  const contacto = leerSesionJSON("bt_contacto") || {};
+  const [f, setF] = useState({ nombres: contacto.nombre || "", apellidos: "", curp: "", tel: soloDigitos(contacto.whatsapp, 10), correo: "",
+    razon: "", rfcEmp: "", mNombres: "", mApellidos: "", mCurp: "", mTel: "", mCorreo: "", nNombres: contacto.nombre || "", nTel: soloDigitos(contacto.whatsapp, 10) });
+  const [priv, setPriv] = useState(false);
+  const [errores, setErrores] = useState({});
+  const [msgEnvio, setMsgEnvio] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [cierre, setCierre] = useState(null); // "no" | "conductor"
+  const [avisoAbierto, setAvisoAbierto] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    cargarPreguntasCampana(camp.id).then(setVars);
+    registrarEvento("paso2_visto", { campana_id: camp.id });
+  }, [camp.id]);
+
+  const lista = vars || [];
+  const vTipo = lista.find(v => v.variable === "Tipo de vehículo");
+  const vFactura = lista.find(v => v.variable === "Facturación");
+  const sinUnidad = vTipo && resp[vTipo.id] === "sin_unidad";
+  const camino = sinUnidad ? "conductor" : vFactura ? (resp[vFactura.id] || null) : "si";
+  const corto = camino === "conductor" || camino === "no";
+  const svc = svcDe(camp);
+  const localidad = localidadDe(camp);
+
+  const upd = (k, v) => { setF(p => ({ ...p, [k]: v })); setErrores(e => ({ ...e, [k]: null })); };
+  const responder = (v, valor) => { setResp(r => ({ ...r, [v.id]: valor })); setErrores(e => ({ ...e, ["q" + v.id]: null })); };
+  const legendDe = v => v.variable === "Zona de reparto" && !/[A-Z]{2,5}\d/.test(v.pregunta || "") ? `¿Tienes unidad disponible para cargar en ${svc}?` : v.pregunta;
+  const visibles = lista.filter(v => !sinUnidad || v === vTipo);
+
+  function validar() {
+    const e = {};
+    visibles.forEach(v => { if (!resp[v.id]) e["q" + v.id] = "Elige una opción."; });
+    if (camino === "si" && !constitucion) e.constitucion = "Elige una opción.";
+    const chk = (k, regla) => { if (!REGLAS_PORTAL[regla].ok(String(f[k] || "").trim())) e[k] = REGLAS_PORTAL[regla].msg; };
+    if (corto) { chk("nNombres", "texto"); chk("nTel", "tel"); }
+    else if (camino === "si" && constitucion === "fisica") { chk("nombres", "texto"); chk("apellidos", "texto"); chk("curp", "curp"); chk("tel", "tel"); chk("correo", "correo"); }
+    else if (camino === "si" && constitucion === "moral") { chk("razon", "texto"); chk("rfcEmp", "rfcEmpresa"); chk("mNombres", "texto"); chk("mApellidos", "texto"); chk("mCurp", "curp"); chk("mTel", "tel"); chk("mCorreo", "correo"); }
+    if (!priv) e.priv = "Acepta el aviso de privacidad para continuar.";
+    setErrores(e);
+    if (Object.keys(e).length) scrollAlPrimerError();
+    return !Object.keys(e).length;
+  }
+
+  const respuestasGuardar = () => {
+    const r = {};
+    visibles.forEach(v => { r[v.id] = resp[v.id]; });
+    return r;
+  };
+  const textoTipo = () => (vTipo && resp[vTipo.id] && resp[vTipo.id] !== "sin_unidad") ? resp[vTipo.id] : null;
+  const textoDisp = () => { const v = lista.find(x => x.variable === "Zona de reparto"); return v && !sinUnidad ? (resp[v.id] || null) : null; };
+  const textoFact = () => vFactura && !sinUnidad ? (resp[vFactura.id] || null) : null;
+
+  async function enviar(ev) {
+    ev.preventDefault();
+    setMsgEnvio("");
+    if (!vars || !validar()) return;
+    setEnviando(true);
+    try {
+      const ahora = new Date().toISOString();
+      const r = respuestasGuardar();
+      const visiblesVars = visibles;
+      const score = calcScoreRespuestas(visiblesVars, r);
+      const clasificacion = calcClasificacion(score, camp.score_max || 0);
+      const comunes = {
+        pais: "México", canal: leerCanalSesion(), origen: `Campaña: ${camp.nombre}`, campana_id: camp.id, tipo_postulacion: "campaña",
+        region_estado: localidad, score, clasificacion, resp_tipo_unidad: sinUnidad ? "Sin unidad propia" : textoTipo(),
+        resp_disponible: textoDisp(), resp_factura: textoFact(), privacidad_aceptada_at: ahora,
+        propuesta_aceptada_at: aceptacion?.fecha || ahora, propuesta_version_aceptada: aceptacion?.version || camp.propuesta_version || 1,
+        ultima_actividad_at: ahora, updated_at: ahora,
+      };
+
+      if (corto) {
+        // CRM: "Postulante No Calificado" con su motivo, sin recordatorios. Una tarjeta por WhatsApp y campaña.
+        const telefono = normalizarTelefono(f.nTel, "México");
+        const motivo = camino === "conductor" ? "Conductor / ayudante" : "No factura";
+        const { data: previos } = await sb.from("leads").select("id,etapa").eq("telefono", telefono).eq("campana_id", camp.id).order("created_at", { ascending: false }).limit(1);
+        const previo = previos && previos[0];
+        const datos = { ...comunes, nombre: f.nNombres.trim(), telefono, etapa: "Postulante No Calificado", motivo_no_calificado: motivo };
+        let leadId;
+        if (previo) {
+          const { error } = await sb.from("leads").update(datos).eq("id", previo.id);
+          if (error) throw error;
+          leadId = previo.id;
+          await registrarCambioEtapa(leadId, previo.etapa, datos.etapa);
+        } else {
+          const { data: nuevo, error } = await sb.from("leads").insert({ ...datos, codigo_postulacion: generarCodigoPostulacion() }).select("id").single();
+          if (error) throw error;
+          leadId = nuevo.id;
+        }
+        await guardarRespuestasDetalle(leadId, camp, visiblesVars, r);
+        registrarEvento("paso2_no_calificado", { campana_id: camp.id, lead_id: leadId, datos: { motivo } });
+        setCierre(camino);
+        window.scrollTo(0, 0);
+      } else {
+        // CRM: "Propuesta Aceptada". Una tarjeta por CURP y campaña; si antes solo preguntó, se actualiza su tarjeta.
+        const moral = constitucion === "moral";
+        const p = moral
+          ? { nombres: f.mNombres.trim(), apellidos: f.mApellidos.trim(), curp: f.mCurp, tel: f.mTel, correo: f.mCorreo.trim().toLowerCase() }
+          : { nombres: f.nombres.trim(), apellidos: f.apellidos.trim(), curp: f.curp, tel: f.tel, correo: f.correo.trim().toLowerCase() };
+        const telefono = normalizarTelefono(p.tel, "México");
+        let previo = null;
+        const { data: porCurp } = await sb.from("leads").select("id,etapa,codigo_postulacion").eq("curp", p.curp).eq("campana_id", camp.id).order("created_at", { ascending: false }).limit(1);
+        previo = porCurp && porCurp[0];
+        if (!previo) {
+          const { data: porTel } = await sb.from("leads").select("id,etapa,codigo_postulacion").eq("telefono", telefono).eq("campana_id", camp.id).order("created_at", { ascending: false }).limit(1);
+          previo = porTel && porTel[0];
+        }
+        const token = generarToken();
+        const docsTotal = DOCS_POR_TIPO[moral ? "moral" : "fisica"].length;
+        const codigo = previo?.codigo_postulacion || generarCodigoPostulacion();
+        const datos = {
+          ...comunes, nombre: `${p.nombres} ${p.apellidos}`.trim(), telefono, email: p.correo, curp: p.curp,
+          empresa: moral ? f.razon.trim() : null, razon_social: moral ? f.razon.trim() : null, rfc_empresa: moral ? f.rfcEmp : null,
+          constitucion, etapa: "Propuesta Aceptada", respuesta_propuesta: "si", motivo_no_calificado: null,
+          token_link: token, token_vence: new Date(Date.now() + 7 * 86400000).toISOString(),
+          docs_total: docsTotal, codigo_postulacion: codigo, wa_no_entregado: false,
+        };
+        let leadId;
+        if (previo) {
+          const { error } = await sb.from("leads").update(datos).eq("id", previo.id);
+          if (error) throw error;
+          leadId = previo.id;
+          await registrarCambioEtapa(leadId, previo.etapa, datos.etapa);
+        } else {
+          const { data: nuevo, error } = await sb.from("leads").insert({ ...datos, docs_cargados: 0 }).select("id").single();
+          if (error) throw error;
+          leadId = nuevo.id;
+          await registrarCambioEtapa(leadId, null, datos.etapa);
+        }
+        const { error: oe } = await sb.from("onboarding_terceros").upsert({
+          pais: "México", lead_id: leadId, codigo_postulacion: codigo, puesto: "Propietario",
+          tipos_vehiculo: textoTipo() ? [textoTipo()] : [], nombre: p.nombres, apellidos: p.apellidos, curp: p.curp,
+          telefono, email: p.correo, localidad, constitucion, razon_social: moral ? f.razon.trim() : null,
+          rfc_empresa: moral ? f.rfcEmp : null, acepta_privacidad: true, completado: false, updated_at: ahora,
+        }, { onConflict: "codigo_postulacion" });
+        if (oe) throw oe;
+        try { await sb.from("postulaciones").insert({ campana_id: camp.id, lead_id: leadId, tipo: "campaña", canal: leerCanalSesion(), pais: "México", score_calculado: score, respuestas: r }); } catch (_) {}
+        await guardarRespuestasDetalle(leadId, camp, visiblesVars, r);
+        registrarEvento("paso2_enviado", { campana_id: camp.id, lead_id: leadId, datos: { constitucion } });
+        // Mensaje 1 "Confirmación" con el link mágico: lo envía el proceso de mensajes (apagado mientras se prueba)
+        onIrADocumentos(token);
+      }
+    } catch (err) {
+      setMsgEnvio("No pudimos guardar tus datos. Inténtalo de nuevo.");
+    }
+    setEnviando(false);
+  }
+
+  if (cierre) return (
+    <div className="portal">
+      <header className="p-sub"><span>Postular: {camp.nombre}</span></header>
+      <main className="p-body p-body--narrow">
+        <section className="p-card p-done">
+          <div className="p-ic" aria-hidden="true">✓</div>
+          <h1 className="p-done__t">¡Gracias! Guardamos tus datos</h1>
+          <p className="p-muted">Gracias por tu interés en Bigticket.</p>
+          {cierre === "conductor" && <p className="p-muted">Este registro es para dueños de unidad y empresas transportistas. Si trabajas como conductor o ayudante, la empresa transportista con la que trabajas te dará de alta en Certificación.</p>}
+          {cierre === "no" && (
+            <div className="p-card p-card--blue p-done__box">
+              <h2 className="p-card__t">📍 Tu localidad de interés</h2>
+              <p className="p-muted">{localidad}, registrada con tu postulación a {camp.nombre}.</p>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+
+  const E = errores;
+  const inClass = (k, extra) => "p-in" + (extra ? " " + extra : "") + (E[k] ? " is-error" : "");
+  return (
+    <div className="portal">
+      <header className="p-sub">
+        <button type="button" className="p-back" onClick={onVolver}>← Volver</button>
+        <span>Postular: {camp.nombre}</span>
+      </header>
+      <main className="p-body">
+        <Progreso paso={2} texto="Preguntas y datos" />
+        <p className="p-accepted">✓ Aceptaste la propuesta de {camp.nombre}</p>
+
+        <form noValidate onSubmit={enviar}>
+          <section className="p-card" style={{ marginTop: 0 }}>
+            <h2 className="p-card__t">Completa tu perfil</h2>
+            <p className="p-muted p-card__sub">Formulario para dueños de unidad y empresas transportistas.</p>
+            {!vars ? <p className="p-muted">Cargando preguntas…</p> : visibles.map(v => (
+              <PreguntaPortal key={v.id} v={v} legend={legendDe(v)} value={resp[v.id]} onChange={val => responder(v, val)} error={E["q" + v.id]}
+                extra={v === vTipo ? [{ valor: "sin_unidad", label: "No tengo unidad propia (soy conductor o ayudante)" }] : null} />
+            ))}
+            {camino === "si" && (
+              <fieldset className="p-q p-q--const">
+                <legend>¿Cómo estás constituido? *</legend>
+                <p className="p-muted">Esto define los documentos que necesitaremos.</p>
+                <div className="p-seg2">
+                  {[["fisica", "Persona física", "con actividad empresarial"], ["moral", "Persona moral", "sociedad constituida"]].map(([val, t, s]) => (
+                    <label key={val} className={"p-seg2__o" + (constitucion === val ? " is-sel" : "")}>
+                      <input type="radio" name="constitucion" value={val} checked={constitucion === val} onChange={() => { setConstitucion(val); setErrores(e => ({ ...e, constitucion: null })); }} />
+                      <span><strong>{t}</strong><small>{s}</small></span>
+                    </label>
+                  ))}
+                </div>
+                {E.constitucion && <span className="p-err">{E.constitucion}</span>}
+              </fieldset>
+            )}
+          </section>
+
+          {camino === "si" && constitucion === "fisica" && (
+            <section className="p-card">
+              <h2 className="p-card__t">Datos personales</h2>
+              <p className="p-muted p-card__sub">Persona física</p>
+              <div className="p-grid2">
+                <CampoPortal id="f-nombres" label="Nombre(s) *" error={E.nombres}><input className={inClass("nombres")} id="f-nombres" placeholder="Tu nombre" autoComplete="given-name" value={f.nombres} onChange={e => upd("nombres", e.target.value)} /></CampoPortal>
+                <CampoPortal id="f-apellidos" label="Apellidos *" error={E.apellidos}><input className={inClass("apellidos")} id="f-apellidos" placeholder="Tus apellidos" autoComplete="family-name" value={f.apellidos} onChange={e => upd("apellidos", e.target.value)} /></CampoPortal>
+                <CampoPortal id="f-curp" label="CURP *" error={E.curp} hint={`${f.curp.length}/18 caracteres`}><input className={inClass("curp")} id="f-curp" placeholder="Ej: ABCD123456HDFXXX00" maxLength={18} autoComplete="off" autoCapitalize="characters" value={f.curp} onChange={e => upd("curp", soloClave(e.target.value, 18))} /></CampoPortal>
+                <CampoPortal id="f-tel" label="Teléfono WhatsApp *" error={E.tel} hint={`${f.tel.length}/10 dígitos`}><TelPortal id="f-tel" value={f.tel} error={E.tel} onChange={v => upd("tel", v)} /></CampoPortal>
+                <CampoPortal id="f-correo" label="Correo electrónico *" error={E.correo}><input className={inClass("correo")} id="f-correo" type="email" placeholder="correo@..." autoComplete="email" value={f.correo} onChange={e => upd("correo", e.target.value)} /></CampoPortal>
+              </div>
+              <p className="p-info"><span className="p-i" aria-hidden="true">i</span>Si serás el conductor, subirás tu licencia de conducir en el siguiente paso.</p>
+            </section>
+          )}
+
+          {camino === "si" && constitucion === "moral" && (
+            <section className="p-card">
+              <h2 className="p-card__t">Datos de la empresa</h2>
+              <p className="p-muted p-card__sub">Persona moral</p>
+              <div className="p-grid2">
+                <CampoPortal id="m-razon" label="Razón social *" error={E.razon}><input className={inClass("razon")} id="m-razon" placeholder="Nombre legal de la empresa" autoComplete="organization" value={f.razon} onChange={e => upd("razon", e.target.value)} /></CampoPortal>
+                <CampoPortal id="m-rfc" label="RFC de la empresa *" error={E.rfcEmp} hint={`${f.rfcEmp.length}/12 caracteres`}><input className={inClass("rfcEmp")} id="m-rfc" placeholder="Ej: ABC123456XY1" maxLength={12} autoComplete="off" autoCapitalize="characters" value={f.rfcEmp} onChange={e => upd("rfcEmp", soloClave(e.target.value, 12))} /></CampoPortal>
+              </div>
+              <h3 className="p-card__t p-card__t--2">Datos del representante legal</h3>
+              <div className="p-grid2">
+                <CampoPortal id="m-nombres" label="Nombre(s) *" error={E.mNombres}><input className={inClass("mNombres")} id="m-nombres" placeholder="Nombre del representante" autoComplete="given-name" value={f.mNombres} onChange={e => upd("mNombres", e.target.value)} /></CampoPortal>
+                <CampoPortal id="m-apellidos" label="Apellidos *" error={E.mApellidos}><input className={inClass("mApellidos")} id="m-apellidos" placeholder="Apellidos del representante" autoComplete="family-name" value={f.mApellidos} onChange={e => upd("mApellidos", e.target.value)} /></CampoPortal>
+                <CampoPortal id="m-curp" label="CURP *" error={E.mCurp} hint={`${f.mCurp.length}/18 caracteres`}><input className={inClass("mCurp")} id="m-curp" placeholder="Ej: ABCD123456HDFXXX00" maxLength={18} autoComplete="off" autoCapitalize="characters" value={f.mCurp} onChange={e => upd("mCurp", soloClave(e.target.value, 18))} /></CampoPortal>
+                <CampoPortal id="m-tel" label="Teléfono WhatsApp *" error={E.mTel} hint={`${f.mTel.length}/10 dígitos`}><TelPortal id="m-tel" value={f.mTel} error={E.mTel} onChange={v => upd("mTel", v)} /></CampoPortal>
+                <CampoPortal id="m-correo" label="Correo electrónico *" error={E.mCorreo}><input className={inClass("mCorreo")} id="m-correo" type="email" placeholder="correo@..." autoComplete="email" value={f.mCorreo} onChange={e => upd("mCorreo", e.target.value)} /></CampoPortal>
+              </div>
+            </section>
+          )}
+
+          {corto && (
+            <section className="p-card">
+              <h2 className="p-card__t">Déjanos tus datos</h2>
+              <p className="p-muted p-card__sub">{camino === "conductor"
+                ? "Este registro es para dueños de unidad y empresas transportistas. Si trabajas como conductor o ayudante, tu empresa te dará de alta en Certificación. Déjanos tu nombre y tu WhatsApp para registrar tu interés."
+                : "Esta operación requiere facturar. Déjanos tu nombre y tu WhatsApp para registrar tu interés en futuras oportunidades que permitan ingreso sin capacidad de facturar."}</p>
+              <div className="p-grid2">
+                <CampoPortal id="n-nombres" label="Nombre(s) *" error={E.nNombres}><input className={inClass("nNombres")} id="n-nombres" placeholder="Tu nombre" autoComplete="given-name" value={f.nNombres} onChange={e => upd("nNombres", e.target.value)} /></CampoPortal>
+                <CampoPortal id="n-tel" label="Teléfono WhatsApp *" error={E.nTel} hint={`${f.nTel.length}/10 dígitos`}><TelPortal id="n-tel" value={f.nTel} error={E.nTel} onChange={v => upd("nTel", v)} /></CampoPortal>
+                <div className="p-field"><span className="p-lab">Campaña a la que postulaste<span className="p-tagp">Precargado</span></span><input className="p-in is-lock" value={camp.nombre} readOnly aria-label="Campaña a la que postulaste" /></div>
+                <div className="p-field"><span className="p-lab">Localidad de interés (CEDIS / SVC)<span className="p-tagp">Precargado</span></span><input className="p-in is-lock" value={localidad} readOnly aria-label="Localidad de interés" /></div>
+              </div>
+            </section>
+          )}
+
+          <section className="p-card p-priv">
+            <label className="p-check">
+              <input type="checkbox" checked={priv} onChange={e => { setPriv(e.target.checked); setErrores(x => ({ ...x, priv: null })); }} aria-required="true" />
+              <span>Acepto que Bigticket use estos datos y documentos para evaluar mi alta como transportista y contactarme. Ver <a className="p-link" href="#" onClick={e => { e.preventDefault(); setAvisoAbierto(true); }}>Aviso de privacidad</a>. *</span>
+            </label>
+            {E.priv && <span className="p-err">{E.priv}</span>}
+          </section>
+
+          <div className="p-actions">
+            <button type="submit" className="p-btn" disabled={enviando || !vars}>{enviando ? "Guardando…" : corto ? "Guardar mis datos" : "Continuar a mis documentos"}</button>
+            {msgEnvio && <p className="p-msg is-error" role="alert">{msgEnvio}</p>}
+            <p className="p-micro">{camino === "conductor" ? "Tus datos quedan registrados." : camino === "no" ? "Tus datos quedan registrados con tu localidad de interés." : "Último paso: tus documentos. Toma 5 minutos desde el celular."}</p>
+          </div>
+        </form>
+      </main>
+      <VentanaAvisoPrivacidad abierto={avisoAbierto} onCerrar={() => setAvisoAbierto(false)} />
+    </div>
+  );
+}
+
+// ─── Pantalla 5 · Datos y documentos (paso 3 de 3) ────────────────────────────
+function ViewDocumentosNuevo({ token, onListo, onSalir }) {
+  const [estado, setEstado] = useState("cargando"); // cargando | listo | vencido
+  const [lead, setLead] = useState(null);
+  const [d, setD] = useState({});
+  const [docs, setDocs] = useState({});
+  const [acepto, setAcepto] = useState(true);
+  const [ocupado, setOcupado] = useState({});
+  const [errDoc, setErrDoc] = useState({});
+  const [errores, setErrores] = useState({});
+  const [toast, setToast] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [msgEnvio, setMsgEnvio] = useState("");
+  const [avisoAbierto, setAvisoAbierto] = useState(false);
+  const inFoto = useRef(null);
+  const inArchivo = useRef(null);
+  const tipoActivo = useRef(null);
+  const relojToast = useRef(null);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    (async () => {
+      const { data: l } = await sb.from("leads").select("*").eq("token_link", token).maybeSingle();
+      if (!l || (l.token_vence && new Date(l.token_vence) < new Date())) { setEstado("vencido"); return; }
+      if (ETAPAS_FORMULARIO_COMPLETO.includes(l.etapa) || l.onboarding_completado) { onListo(l); return; }
+      const { data: ot } = l.codigo_postulacion ? await sb.from("onboarding_terceros").select("*").eq("codigo_postulacion", l.codigo_postulacion).maybeSingle() : { data: null };
+      const o = ot || {};
+      const constitucion = l.constitucion || o.constitucion || "fisica";
+      const partes = (l.nombre || "").trim().split(/\s+/);
+      // Documentos ya cargados; los del formulario anterior se toman de sus columnas url_*
+      const dd = { ...(o.documentos || {}) };
+      Object.entries(DOC_URL_LEGADO).forEach(([tipo, col]) => { if (!dd[tipo] && o[col]) dd[tipo] = { nombre: o[col].split("/").pop(), url: o[col] }; });
+      setLead({ ...l, constitucion });
+      setDocs(dd);
+      setAcepto(!!l.privacidad_aceptada_at || !!o.acepta_privacidad);
+      setD({
+        tipoVehiculo: (Array.isArray(o.tipos_vehiculo) ? o.tipos_vehiculo[0] : o.tipos_vehiculo) || l.resp_tipo_unidad || "",
+        cantidad: o.cantidad_vehiculos ? String(o.cantidad_vehiculos) : (l.cantidad_vehiculos ? String(l.cantidad_vehiculos) : ""),
+        nombres: o.nombre || (partes.length > 2 ? partes.slice(0, -2).join(" ") : partes[0] || ""),
+        apellidos: o.apellidos || (partes.length > 2 ? partes.slice(-2).join(" ") : partes.slice(1).join(" ")),
+        ine: o.rut || "", curp: o.curp || l.curp || "", rfc: o.rfc || "", rfcEmpresa: o.rfc_empresa || l.rfc_empresa || "",
+        tel: diezDigitos(o.telefono || l.telefono), correo: o.email || l.email || "", localidad: o.localidad || l.region_estado || "",
+        licencia: o.licencia || "", esConductor: constitucion === "fisica" && !!(o.es_conductor ?? l.es_conductor),
+      });
+      setEstado("listo");
+      registrarEvento("paso3_visto", { campana_id: l.campana_id, lead_id: l.id });
+    })();
+  }, [token]);
+
+  const moral = lead?.constitucion === "moral";
+  const requeridos = () => {
+    const base = DOCS_POR_TIPO[moral ? "moral" : "fisica"].slice();
+    if (!moral && d.esConductor) base.push(DOC_LICENCIA);
+    return base;
+  };
+  const avisar = t => { setToast(t); clearTimeout(relojToast.current); relojToast.current = setTimeout(() => setToast(""), 3200); };
+
+  async function actualizarLead(extra) {
+    const ahora = new Date().toISOString();
+    await sb.from("leads").update({ ...extra, ultima_actividad_at: ahora, updated_at: ahora }).eq("id", lead.id);
+  }
+  async function guardarOnboarding(campos) {
+    await sb.from("onboarding_terceros").upsert({ pais: "México", lead_id: lead.id, codigo_postulacion: lead.codigo_postulacion, ...campos, updated_at: new Date().toISOString() }, { onConflict: "codigo_postulacion" });
+  }
+
+  // Autoguardado de cada dato al salir del campo
+  const MAPA_CAMPOS = {
+    cantidad: v => [{ cantidad_vehiculos: parseInt(v) || null }, { cantidad_vehiculos: parseInt(v) || null }],
+    nombres: v => [{ nombre: v }, { nombre: `${v} ${d.apellidos}`.trim() }],
+    apellidos: v => [{ apellidos: v }, { nombre: `${d.nombres} ${v}`.trim() }],
+    ine: v => [{ rut: v }, null],
+    curp: v => [{ curp: v }, { curp: v }],
+    rfc: v => [{ rfc: v }, null],
+    rfcEmpresa: v => [{ rfc_empresa: v }, { rfc_empresa: v }],
+    // Si corrige su WhatsApp se quita la marca "WhatsApp no entregado" y se reanudan los recordatorios
+    tel: v => v.length === 10 ? [{ telefono: normalizarTelefono(v, "México") }, { telefono: normalizarTelefono(v, "México"), wa_no_entregado: false }] : [null, null],
+    correo: v => [{ email: v.toLowerCase() }, { email: v.toLowerCase() }],
+    licencia: v => [{ licencia: v }, null],
+  };
+  async function guardarCampo(k) {
+    const v = String(d[k] ?? "").trim();
+    const fn = MAPA_CAMPOS[k];
+    if (!fn) return;
+    const [ot, ld] = fn(v);
+    try { if (ot) await guardarOnboarding(ot); if (ld) await actualizarLead(ld); else await actualizarLead({}); } catch (_) {}
+  }
+  const upd = (k, v) => { setD(p => ({ ...p, [k]: v })); setErrores(e => ({ ...e, [k]: null })); };
+
+  async function guardarDocs(nuevos) {
+    const lista = requeridos();
+    const cargadosN = lista.filter(x => nuevos[x.tipo]).length;
+    const legado = {};
+    Object.entries(DOC_URL_LEGADO).forEach(([tipo, col]) => { legado[col] = nuevos[tipo]?.url || null; });
+    await guardarOnboarding({ documentos: nuevos, ...legado });
+    const extra = { docs_cargados: cargadosN, docs_total: lista.length };
+    // Con el primer documento la tarjeta pasa a "Docs Parciales"
+    if (cargadosN > 0 && lead.etapa === "Propuesta Aceptada") {
+      extra.etapa = "Docs Parciales";
+      await registrarCambioEtapa(lead.id, lead.etapa, "Docs Parciales");
+      setLead(l => ({ ...l, etapa: "Docs Parciales" }));
+    }
+    await actualizarLead(extra);
+  }
+
+  function elegir(tipo, accion) {
+    if (!acepto) return;
+    tipoActivo.current = tipo;
+    (accion === "foto" ? inFoto : inArchivo).current?.click();
+  }
+  async function alElegirArchivo(e) {
+    const archivo = e.target.files && e.target.files[0];
+    e.target.value = "";
+    const tipo = tipoActivo.current;
+    if (!archivo || !tipo || !acepto) return;
+    const esFoto = /^image\//.test(archivo.type) || /\.(heic|heif)$/i.test(archivo.name);
+    if (!esFoto && archivo.type !== "application/pdf") { setErrDoc(x => ({ ...x, [tipo]: "Sube una foto o un PDF." })); return; }
+    if (archivo.size > MAX_MB_DOC * 1024 * 1024) { setErrDoc(x => ({ ...x, [tipo]: `El archivo supera los ${MAX_MB_DOC} MB.` })); return; }
+    setErrDoc(x => ({ ...x, [tipo]: null }));
+    setOcupado(x => ({ ...x, [tipo]: true }));
+    try {
+      const ext = (archivo.name.split(".").pop() || "jpg").toLowerCase();
+      const path = `${lead.id}/${tipo}_${Date.now()}.${ext}`;
+      const { error } = await sb.storage.from("documentos-terceros").upload(path, archivo, { upsert: true, contentType: archivo.type || undefined });
+      if (error) throw error;
+      const { data } = sb.storage.from("documentos-terceros").getPublicUrl(path);
+      const nuevos = { ...docs, [tipo]: { nombre: archivo.name, url: data.publicUrl, path, fecha: new Date().toISOString() } };
+      setDocs(nuevos);
+      await guardarDocs(nuevos);
+      registrarEvento("documento_cargado", { campana_id: lead.campana_id, lead_id: lead.id, datos: { tipo } });
+    } catch (_) {
+      setErrDoc(x => ({ ...x, [tipo]: "No pudimos subir el archivo. Inténtalo de nuevo." }));
+    }
+    setOcupado(x => ({ ...x, [tipo]: false }));
+  }
+  async function quitar(tipo) {
+    setOcupado(x => ({ ...x, [tipo]: true }));
+    try {
+      const previo = docs[tipo];
+      const nuevos = { ...docs };
+      delete nuevos[tipo];
+      setDocs(nuevos);
+      await guardarDocs(nuevos);
+      if (previo?.path) { try { await sb.storage.from("documentos-terceros").remove([previo.path]); } catch (_) {} }
+      avisar("Documento quitado. Puedes cargarlo de nuevo.");
+    } catch (_) { avisar("No pudimos quitar el documento. Inténtalo de nuevo."); }
+    setOcupado(x => ({ ...x, [tipo]: false }));
+  }
+  async function cambiarConductor(marcado) {
+    upd("esConductor", marcado);
+    try { await guardarOnboarding({ es_conductor: marcado }); await actualizarLead({ es_conductor: marcado, docs_total: DOCS_POR_TIPO.fisica.length + (marcado ? 1 : 0), docs_cargados: [...DOCS_POR_TIPO.fisica, ...(marcado ? [DOC_LICENCIA] : [])].filter(x => docs[x.tipo]).length }); } catch (_) {}
+  }
+  async function aceptarAviso(marcado) {
+    if (!marcado) return;
+    const ahora = new Date().toISOString();
+    try { await guardarOnboarding({ acepta_privacidad: true }); await actualizarLead({ privacidad_aceptada_at: ahora }); } catch (_) {}
+    setAcepto(true);
+  }
+  async function terminarDespues() {
+    registrarEvento("terminar_despues", { campana_id: lead.campana_id, lead_id: lead.id });
+    // Mensaje 4 "Avance guardado": lo envía el proceso de mensajes (apagado mientras se prueba)
+    avisar("Te enviamos un link a tu WhatsApp para continuar justo aquí. Tus datos quedan guardados.");
+  }
+
+  function validar() {
+    const e = {};
+    const chk = (k, regla) => { if (!REGLAS_PORTAL[regla].ok(String(d[k] ?? "").trim())) e[k] = REGLAS_PORTAL[regla].msg; };
+    chk("cantidad", "entero"); chk("nombres", "texto"); chk("apellidos", "texto"); chk("ine", "texto"); chk("curp", "curp");
+    if (moral) chk("rfcEmpresa", "rfcEmpresa"); else chk("rfc", "rfc");
+    chk("tel", "tel"); chk("correo", "correo");
+    if (!moral && d.esConductor) chk("licencia", "texto");
+    setErrores(e);
+    if (Object.keys(e).length) scrollAlPrimerError();
+    return !Object.keys(e).length;
+  }
+  async function enviarFormulario(ev) {
+    ev.preventDefault();
+    setMsgEnvio("");
+    if (!validar()) return;
+    setEnviando(true);
+    try {
+      const ahora = new Date().toISOString();
+      const telefono = normalizarTelefono(d.tel, "México");
+      const lista = requeridos();
+      await guardarOnboarding({
+        puesto: "Propietario", tipos_vehiculo: d.tipoVehiculo ? [d.tipoVehiculo] : [], cantidad_vehiculos: parseInt(d.cantidad),
+        nombre: d.nombres.trim(), apellidos: d.apellidos.trim(), rut: d.ine.trim(), curp: d.curp, rfc: moral ? null : d.rfc,
+        rfc_empresa: moral ? d.rfcEmpresa : null, telefono, email: d.correo.trim().toLowerCase(), localidad: d.localidad,
+        licencia: !moral && d.esConductor ? d.licencia.trim() : null, es_conductor: !moral && !!d.esConductor,
+        constitucion: lead.constitucion, acepta_privacidad: true, completado: true, completado_at: ahora,
+      });
+      const nueva = "Proceso Interno de Certificaciones";
+      await actualizarLead({ etapa: nueva, onboarding_completado: true, docs_cargados: lista.length, docs_total: lista.length,
+        nombre: `${d.nombres.trim()} ${d.apellidos.trim()}`, curp: d.curp, telefono, email: d.correo.trim().toLowerCase(),
+        cantidad_vehiculos: parseInt(d.cantidad), es_conductor: !moral && !!d.esConductor });
+      await registrarCambioEtapa(lead.id, lead.etapa, nueva);
+      registrarEvento("formulario_completo", { campana_id: lead.campana_id, lead_id: lead.id });
+      // Entrega a BRAIN y mensaje 7 "Formulario completo": apagados mientras se prueba
+      if (AVISOS_FLUJO_NUEVO) {
+        const cuerpo = { pais: "México", lead_id: lead.id, codigo_postulacion: lead.codigo_postulacion, campana_nombre: lead.origen || "", nombre: lead.nombre, telefono };
+        fetch("https://bigticket2026.app.n8n.cloud/webhook/onboarding-completado", { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => {});
+        fetch("https://bigticket2026.app.n8n.cloud/webhook/nboarding-completado-v2", { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => {});
+      }
+      onListo({ ...lead, etapa: nueva, onboarding_completado: true });
+    } catch (_) {
+      setMsgEnvio("No pudimos enviar tu formulario. Inténtalo de nuevo.");
+    }
+    setEnviando(false);
+  }
+
+  const cabecera = (
+    <header className="p-top">
+      <span className="p-logo"><span className="bt-logo" role="img" aria-label="Bigticket" /><span className="p-logo__t">— Portal terceros</span></span>
+      <button type="button" className="p-pill p-pill--out" onClick={onSalir}>Salir</button>
+    </header>
+  );
+  if (estado === "cargando") return <div className="portal">{cabecera}<main className="p-body"><p className="p-empty">Cargando tu postulación…</p></main></div>;
+  if (estado === "vencido") return (
+    <div className="portal">{cabecera}
+      <main className="p-body p-body--narrow">
+        <section className="p-card">
+          <h1 className="p-card__t">Este link ya no está vigente</h1>
+          <p className="p-muted">Pide uno nuevo en Inicio, en “Continúa tu proceso”, con tu número de WhatsApp. Tus datos siguen guardados.</p>
+          <button type="button" className="p-btn" onClick={onSalir}>Ir al inicio</button>
+        </section>
+      </main>
+    </div>
+  );
+
+  const lista = requeridos();
+  const faltan = lista.filter(x => !docs[x.tipo]).length;
+  const E = errores;
+  const inClass = (k, extra) => "p-in" + (extra ? " " + extra : "") + (E[k] ? " is-error" : "");
+  const filaDoc = (doc) => {
+    const listo = docs[doc.tipo];
+    return (
+      <div key={doc.tipo} className={"p-doc" + (ocupado[doc.tipo] ? " is-busy" : "")}>
+        <span className="p-doc__n"><span className="p-doc__t">{doc.titulo}</span><span className="p-doc__h">{ocupado[doc.tipo] ? "Subiendo…" : listo ? listo.nombre : doc.ayuda}</span></span>
+        {!listo ? (
+          <span className="p-doc__acts">
+            <button type="button" className="p-mini p-mini--o" disabled={!acepto} onClick={() => elegir(doc.tipo, "foto")}>📸 Tomar foto</button>
+            <button type="button" className="p-mini" disabled={!acepto} onClick={() => elegir(doc.tipo, "archivo")}>Subir archivo</button>
+          </span>
+        ) : (
+          <span className="p-doc__ok">
+            <span className="p-ok">✓ Cargado</span>
+            <button type="button" className="p-mini p-mini--txt" disabled={!acepto} onClick={() => elegir(doc.tipo, "archivo")}>Cambiar</button>
+            <button type="button" className="p-mini p-mini--txt" onClick={() => quitar(doc.tipo)}>Quitar</button>
+          </span>
+        )}
+        {errDoc[doc.tipo] && <span className="p-err">{errDoc[doc.tipo]}</span>}
+      </div>
+    );
+  };
+
+  return (
+    <div className="portal">
+      {cabecera}
+      <main className="p-body">
+        <Progreso paso={3} texto="Datos y documentos" />
+        <section className="p-card p-card--row">
+          <div>
+            <h1 className="p-card__t">Formulario de incorporación: México</h1>
+            <p className="p-muted">{`${d.nombres} ${d.apellidos}`.trim()}, código {lead.codigo_postulacion}</p>
+          </div>
+          <button type="button" className="p-mini" onClick={() => avisar("Avance guardado. Puedes continuar cuando quieras.")}>Guardar avance</button>
+        </section>
+
+        <form noValidate onSubmit={enviarFormulario}>
+          <section className="p-card">
+            <div className="p-grid2">
+              <CampoPortal id="v-tipo" label="Tipo de vehículo *" pre><input className="p-in is-lock" id="v-tipo" readOnly value={d.tipoVehiculo || ""} /></CampoPortal>
+              <CampoPortal id="v-cantidad" label="¿Cuántos vehículos presentarás? *" error={E.cantidad}><input className={inClass("cantidad")} id="v-cantidad" inputMode="numeric" maxLength={3} placeholder="Ej: 2" value={d.cantidad || ""} onChange={e => upd("cantidad", soloDigitos(e.target.value, 3))} onBlur={() => guardarCampo("cantidad")} /></CampoPortal>
+              <CampoPortal id="d-nombres" label={moral ? "Nombre(s) del representante *" : "Nombre(s) *"} pre error={E.nombres}><input className={inClass("nombres", "is-pre")} id="d-nombres" autoComplete="given-name" value={d.nombres || ""} onChange={e => upd("nombres", e.target.value)} onBlur={() => guardarCampo("nombres")} /></CampoPortal>
+              <CampoPortal id="d-apellidos" label={moral ? "Apellidos del representante *" : "Apellidos *"} pre error={E.apellidos}><input className={inClass("apellidos", "is-pre")} id="d-apellidos" autoComplete="family-name" value={d.apellidos || ""} onChange={e => upd("apellidos", e.target.value)} onBlur={() => guardarCampo("apellidos")} /></CampoPortal>
+              <CampoPortal id="d-ine" label="INE *" error={E.ine}><input className={inClass("ine")} id="d-ine" placeholder="Número de INE" autoComplete="off" value={d.ine || ""} onChange={e => upd("ine", e.target.value)} onBlur={() => guardarCampo("ine")} /></CampoPortal>
+              <CampoPortal id="d-curp" label="CURP *" pre error={E.curp}><input className={inClass("curp", "is-pre")} id="d-curp" maxLength={18} autoComplete="off" value={d.curp || ""} onChange={e => upd("curp", soloClave(e.target.value, 18))} onBlur={() => guardarCampo("curp")} /></CampoPortal>
+              {!moral ? (
+                <CampoPortal id="d-rfc" label="RFC con homoclave *" error={E.rfc} hint={`${(d.rfc || "").length}/13 caracteres`}><input className={inClass("rfc")} id="d-rfc" maxLength={13} autoComplete="off" placeholder="Ej: PELJ900215AB1" value={d.rfc || ""} onChange={e => upd("rfc", soloClave(e.target.value, 13))} onBlur={() => guardarCampo("rfc")} /></CampoPortal>
+              ) : (
+                <CampoPortal id="d-rfc-emp" label="RFC de la empresa *" pre error={E.rfcEmpresa}><input className={inClass("rfcEmpresa", "is-pre")} id="d-rfc-emp" maxLength={12} autoComplete="off" value={d.rfcEmpresa || ""} onChange={e => upd("rfcEmpresa", soloClave(e.target.value, 12))} onBlur={() => guardarCampo("rfcEmpresa")} /></CampoPortal>
+              )}
+              <CampoPortal id="d-tel" label="Teléfono *" pre error={E.tel}><TelPortal id="d-tel" pre value={d.tel || ""} error={E.tel} onChange={v => upd("tel", v)} onBlur={() => guardarCampo("tel")} /></CampoPortal>
+              <CampoPortal id="d-correo" label="Email *" pre error={E.correo}><input className={inClass("correo", "is-pre")} id="d-correo" type="email" autoComplete="email" value={d.correo || ""} onChange={e => upd("correo", e.target.value)} onBlur={() => guardarCampo("correo")} /></CampoPortal>
+              <CampoPortal id="d-localidad" label="Localidad (SVC)" pre><input className="p-in is-lock" id="d-localidad" readOnly value={d.localidad || ""} /></CampoPortal>
+            </div>
+          </section>
+
+          {!acepto && (
+            <section className="p-card p-card--warn">
+              <label className="p-check">
+                <input type="checkbox" onChange={e => aceptarAviso(e.target.checked)} aria-required="true" />
+                <span>Acepto que Bigticket use estos datos y documentos para evaluar mi alta como transportista y contactarme. Ver <a className="p-link" href="#" onClick={e => { e.preventDefault(); setAvisoAbierto(true); }}>Aviso de privacidad</a>. *</span>
+              </label>
+              <p className="p-hint">Acéptalo para poder cargar tus documentos.</p>
+            </section>
+          )}
+
+          <section className="p-card">
+            <div className="p-docs__h">
+              <h2 className="p-card__t">Documentos requeridos</h2>
+              <span className={"p-count" + (faltan === 0 ? " is-ok" : "")} role="status">{faltan === 0 ? "Todo listo: ya puedes enviar" : `Te faltan ${faltan} de ${lista.length} documentos`}</span>
+            </div>
+            <p className="p-muted">{moral ? "Documentos para persona moral" : "Documentos para persona física"}</p>
+            {DOCS_POR_TIPO[moral ? "moral" : "fisica"].map(filaDoc)}
+            {!moral && (
+              <label className="p-check p-check--mt">
+                <input type="checkbox" checked={!!d.esConductor} onChange={e => cambiarConductor(e.target.checked)} />
+                <span><strong>Seré el conductor del vehículo</strong><br /><span className="p-hint">Márcalo para subir tu licencia de conducir.</span></span>
+              </label>
+            )}
+            {!moral && d.esConductor && <>
+              {filaDoc(DOC_LICENCIA)}
+              <div className="p-licencia">
+                <CampoPortal id="d-licencia" label="Número de licencia *" error={E.licencia}><input className={inClass("licencia")} id="d-licencia" placeholder="Como aparece en tu licencia" autoComplete="off" value={d.licencia || ""} onChange={e => upd("licencia", e.target.value)} onBlur={() => guardarCampo("licencia")} /></CampoPortal>
+              </div>
+            </>}
+          </section>
+
+          <div className="p-actions--2">
+            <button type="button" className="p-btn p-btn--ghost" onClick={terminarDespues}>Terminar después</button>
+            <button type="submit" className="p-btn" disabled={faltan !== 0 || enviando}>{enviando ? "Enviando…" : "Enviar documentos"}</button>
+          </div>
+          {msgEnvio && <p className="p-msg is-error p-form-msg" role="alert">{msgEnvio}</p>}
+          <p className="p-micro">{faltan === 0 ? "Todos los obligatorios están cargados." : `Sube ${faltan === 1 ? "el documento pendiente" : `los ${faltan} documentos pendientes`} para habilitar el envío.`}</p>
+        </form>
+      </main>
+      <input ref={inFoto} type="file" accept="image/*" capture="environment" hidden onChange={alElegirArchivo} />
+      <input ref={inArchivo} type="file" accept="image/*,application/pdf" hidden onChange={alElegirArchivo} />
+      {toast && <div className="p-toast" role="status">{toast}</div>}
+      <VentanaAvisoPrivacidad abierto={avisoAbierto} onCerrar={() => setAvisoAbierto(false)} />
+    </div>
+  );
+}
+
+// ─── Pantalla 6 · Listo ───────────────────────────────────────────────────────
+function ViewListoNuevo({ lead, onInicio, onOtra }) {
+  useEffect(() => { window.scrollTo(0, 0); registrarEvento("listo_visto", { campana_id: lead?.campana_id || null, lead_id: lead?.id || null }); }, []);
+  return (
+    <div className="portal">
+      <header className="p-top"><span className="p-logo"><span className="bt-logo" role="img" aria-label="Bigticket" /><span className="p-logo__t">— Portal terceros</span></span></header>
+      <main className="p-body p-body--narrow">
+        <section className="p-card p-done">
+          <div className="p-done__msg">
+            <div className="p-ic" aria-hidden="true">✓</div>
+            <h1 className="p-done__t">¡Hemos recibido tu información!</h1>
+            <p className="p-muted">La revisaremos y nos comunicaremos contigo a la brevedad.</p>
+          </div>
+          <div className="p-card p-card--blue p-done__box">
+            <h2 className="p-card__t">¿Cómo consultar tu proceso?</h2>
+            <p className="p-muted">Ingresa al portal con tu correo electrónico y tu CURP. Tu código de seguimiento es <strong>{lead?.codigo_postulacion}</strong>.</p>
+          </div>
+          <button type="button" className="p-btn" onClick={onInicio}>Volver al inicio</button>
+          <div className="p-done__otra">
+            <p className="p-muted"><strong>¿Tienes unidades para otro CEDIS?</strong><br />Postula a otra campaña sin volver a cargar tus datos ni tus documentos.</p>
+            <button type="button" className="p-btn p-btn--ghost" onClick={onOtra}>Postular a otra campaña</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+// ─── Pantalla 6B · Postular a otra campaña ────────────────────────────────────
+function ViewOtraCampanaNuevo({ camp, leadBase, aceptacion, onVolver, onEnviada }) {
+  const [vars, setVars] = useState(null);
+  const [resp, setResp] = useState({});
+  const [cantidad, setCantidad] = useState("");
+  const [errores, setErrores] = useState({});
+  const [enviando, setEnviando] = useState(false);
+  const [msgEnvio, setMsgEnvio] = useState("");
+  const [base, setBase] = useState(null);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    cargarPreguntasCampana(camp.id).then(setVars);
+    sb.from("leads").select("*").eq("id", leadBase.id).single().then(({ data }) => setBase(data || leadBase));
+  }, [camp.id, leadBase.id]);
+
+  const lista = vars || [];
+  // Solo lo propio de esta campaña: facturación y constitución ya están respondidas
+  const visibles = lista.filter(v => v.variable !== "Facturación");
+  const vFactura = lista.find(v => v.variable === "Facturación");
+  const vTipo = lista.find(v => v.variable === "Tipo de vehículo");
+  const vDisp = lista.find(v => v.variable === "Zona de reparto");
+  const svc = svcDe(camp);
+  const legendDe = v => v.variable === "Zona de reparto" && !/[A-Z]{2,5}\d/.test(v.pregunta || "") ? `¿Tienes unidad disponible para cargar en ${svc}?` : v.pregunta;
+
+  async function enviar(ev) {
+    ev.preventDefault();
+    setMsgEnvio("");
+    const e = {};
+    visibles.forEach(v => { if (!resp[v.id]) e["q" + v.id] = "Elige una opción."; });
+    if (!REGLAS_PORTAL.entero.ok(cantidad)) e.cantidad = "Indica cuántos vehículos presentarás.";
+    setErrores(e);
+    if (Object.keys(e).length) { scrollAlPrimerError(); return; }
+    if (!base) return;
+    setEnviando(true);
+    try {
+      const ahora = new Date().toISOString();
+      const r = { ...resp };
+      if (vFactura) r[vFactura.id] = base.resp_factura === "no" ? "no" : "si";
+      const score = calcScoreRespuestas(lista, r);
+      const nueva = "Proceso Interno de Certificaciones";
+      const datos = {
+        nombre: base.nombre, telefono: base.telefono, email: base.email, curp: base.curp, empresa: base.empresa,
+        razon_social: base.razon_social, rfc_empresa: base.rfc_empresa, constitucion: base.constitucion, pais: "México",
+        canal: leerCanalSesion(), origen: `Campaña: ${camp.nombre}`, campana_id: camp.id, tipo_postulacion: "campaña",
+        region_estado: localidadDe(camp), score, clasificacion: calcClasificacion(score, camp.score_max || 0),
+        etapa: nueva, respuesta_propuesta: "si", onboarding_completado: true,
+        propuesta_aceptada_at: aceptacion?.fecha || ahora, propuesta_version_aceptada: aceptacion?.version || camp.propuesta_version || 1,
+        resp_tipo_unidad: vTipo ? r[vTipo.id] : null, resp_disponible: vDisp ? r[vDisp.id] : null, resp_factura: base.resp_factura,
+        cantidad_vehiculos: parseInt(cantidad), es_conductor: base.es_conductor, privacidad_aceptada_at: base.privacidad_aceptada_at || ahora,
+        docs_cargados: base.docs_cargados, docs_total: base.docs_total,
+        // Mismo expediente en BRAIN: se reutiliza el código de seguimiento
+        codigo_postulacion: base.codigo_postulacion, ultima_actividad_at: ahora, updated_at: ahora,
+      };
+      const { data: previos } = await sb.from("leads").select("id,etapa").eq("curp", base.curp).eq("campana_id", camp.id).order("created_at", { ascending: false }).limit(1);
+      const previo = previos && previos[0];
+      let leadId;
+      if (previo) {
+        const { error } = await sb.from("leads").update(datos).eq("id", previo.id);
+        if (error) throw error;
+        leadId = previo.id;
+        await registrarCambioEtapa(leadId, previo.etapa, nueva);
+      } else {
+        const { data: nuevo, error } = await sb.from("leads").insert(datos).select("id").single();
+        if (error) throw error;
+        leadId = nuevo.id;
+        await registrarCambioEtapa(leadId, null, nueva);
+      }
+      await guardarRespuestasDetalle(leadId, camp, lista, r);
+      registrarEvento("otra_campana_enviada", { campana_id: camp.id, lead_id: leadId });
+      // Mensaje 7 "Formulario completo" con el CEDIS nuevo: apagado mientras se prueba
+      onEnviada({ ...base, id: leadId, campana_id: camp.id });
+    } catch (_) {
+      setMsgEnvio("No pudimos enviar tu postulación. Inténtalo de nuevo.");
+    }
+    setEnviando(false);
+  }
+
+  return (
+    <div className="portal">
+      <header className="p-sub">
+        <button type="button" className="p-back" onClick={onVolver}>← Volver</button>
+        <span>Postular a otra campaña</span>
+      </header>
+      <main className="p-body">
+        <p className="p-accepted">✓ Aceptaste la propuesta de {camp.nombre}</p>
+        <section className="p-card p-card--blue" style={{ marginTop: 0 }}>
+          <h2 className="p-card__t">Ya tenemos tus datos y documentos</h2>
+          <p className="p-muted p-card__sub">Los reutilizamos para esta postulación. No necesitas cargarlos de nuevo.</p>
+          <ul className="p-list">
+            <li>{base?.nombre || leadBase.nombre}, {(base?.constitucion || leadBase.constitucion) === "moral" ? "persona moral" : "persona física"}</li>
+            <li>CURP, RFC, WhatsApp y correo registrados</li>
+            <li>{base?.docs_cargados ?? "—"} de {base?.docs_total ?? "—"} documentos cargados</li>
+          </ul>
+        </section>
+        <form noValidate onSubmit={enviar}>
+          <section className="p-card">
+            <h2 className="p-card__t">Solo para esta campaña</h2>
+            {!vars ? <p className="p-muted">Cargando preguntas…</p> : visibles.map(v => (
+              <PreguntaPortal key={v.id} v={v} legend={legendDe(v)} value={resp[v.id]} error={errores["q" + v.id]}
+                onChange={val => { setResp(x => ({ ...x, [v.id]: val })); setErrores(x => ({ ...x, ["q" + v.id]: null })); }} />
+            ))}
+            <div className="p-field" style={{ marginTop: 14 }}>
+              <label htmlFor="in-cantidad">¿Cuántos vehículos presentarás en esta campaña? *</label>
+              <input className={"p-in" + (errores.cantidad ? " is-error" : "")} id="in-cantidad" inputMode="numeric" maxLength={3} placeholder="Ej: 1"
+                value={cantidad} onChange={e => { setCantidad(soloDigitos(e.target.value, 3)); setErrores(x => ({ ...x, cantidad: null })); }} />
+              {errores.cantidad && <span className="p-err">{errores.cantidad}</span>}
+            </div>
+          </section>
+          <div className="p-actions">
+            <button type="submit" className="p-btn" disabled={enviando || !vars}>{enviando ? "Enviando…" : "Enviar postulación"}</button>
+            {msgEnvio && <p className="p-msg is-error" role="alert">{msgEnvio}</p>}
+            <p className="p-micro">Listo en un minuto: tus datos y documentos ya están cargados.</p>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+// ─── App del flujo nuevo ──────────────────────────────────────────────────────
+function PortalNuevoApp() {
+  const params0 = new URLSearchParams(window.location.search);
+  const tokenDocs = params0.get("onboarding") === "1" ? params0.get("lead") : null;
+  const [view, setView] = useState(tokenDocs ? "docs" : "inicio"); // inicio | campanas | ficha | paso2 | docs | listo | otra
+  const [token, setToken] = useState(tokenDocs);
+  const [aceptacion, setAceptacion] = useState(leerSesionJSON("bt_aceptacion"));
+  const [leadListo, setLeadListo] = useState(null);
+  const [campaigns, setCampaigns] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [camp, setCamp] = useState(null);
+  const [sesion, setSesion] = useState({ lead: null, respuesta: null });
+  const [busqCorreo, setBusqCorreo] = useState("");
+  const [busqDoc, setBusqDoc] = useState("");
+  const [buscando, setBuscando] = useState(false);
+  const [errorBusqueda, setErrorBusqueda] = useState("");
+  const [resultadoBusqueda, setResultadoBusqueda] = useState(null);
+  const [listaPostulaciones, setListaPostulaciones] = useState(null);
+
+  useEffect(() => {
+    guardarCanalSesion();
+    registrarVisita(leerCanalSesion());
+    registrarEvento("inicio_vista");
+    (async () => {
+      const { data } = await sb.from("campanas").select("*").order("created_at", { ascending: false });
+      const activas = (data || []).filter(c => isCampActive(c) && c.pais === "México");
+      setCampaigns(activas);
+      setLoading(false);
+      // Link de retorno (?lead=<token>): abre la ficha de su campaña con el lead identificado
+      const tokenRetorno = tokenDocs ? null : new URLSearchParams(window.location.search).get("lead");
+      if (tokenRetorno) {
+        const { data: l } = await sb.from("leads").select("*").eq("token_link", tokenRetorno).maybeSingle();
+        if (l && (!l.token_vence || new Date(l.token_vence) > new Date())) {
+          const s = {
+            lead: { id: l.id, nombre: l.nombre, telefono: l.telefono, formularioCompleto: ETAPAS_FORMULARIO_COMPLETO.includes(l.etapa) || !!l.onboarding_completado },
+            respuesta: l.preguntas_prospecto && l.respuesta_analista_preguntas ? { pregunta: l.preguntas_prospecto, texto: l.respuesta_analista_preguntas } : null,
+          };
+          setSesion(s);
+          const c = (data || []).find(x => x.id === l.campana_id);
+          // "Nuevo Lead" abre la ficha de su campaña; con la propuesta aceptada, el paso 3; con el formulario completo, Listo
+          if (s.lead.formularioCompleto) { setLeadListo(l); setView("listo"); }
+          else if (["Propuesta Aceptada", "Docs Parciales"].includes(l.etapa)) { setToken(tokenRetorno); setView("docs"); }
+          else if (c && isCampActive(c)) { setCamp(c); setView("ficha"); }
+          else setView("campanas");
+        }
+      }
+    })();
+  }, []);
+
+  useEffect(() => { window.scrollTo(0, 0); }, [view]);
+
+  async function buscarPostulacion() {
+    const correo = busqCorreo.trim().toLowerCase();
+    const doc = busqDoc.trim().replace(/[.\-]/g, "").toUpperCase();
+    if (!correo || !doc) { setErrorBusqueda("Ingresa tu correo y RUT o CURP."); return; }
+    setBuscando(true); setErrorBusqueda("");
+    const { data, error } = await sb.from("leads").select("*").eq("email", correo).or(`rut.eq.${doc},curp.eq.${doc}`).order("created_at", { ascending: false });
+    if (error || !data || data.length === 0) { setErrorBusqueda("No encontramos postulaciones con esos datos."); setBuscando(false); return; }
+    if (data.length === 1) {
+      const { data: hist } = await sb.from("lead_historial").select("*").eq("lead_id", data[0].id).order("created_at", { ascending: true });
+      setResultadoBusqueda({ lead: data[0], historial: hist || [] });
+    } else setListaPostulaciones(data);
+    setBuscando(false);
+  }
+  async function verPostulacion(l) {
+    const { data: hist } = await sb.from("lead_historial").select("*").eq("lead_id", l.id).order("created_at", { ascending: true });
+    setResultadoBusqueda({ lead: l, historial: hist || [] });
+    setListaPostulaciones(null);
+  }
+
+  const estilos = <><style>{css}</style><style>{cssPortal}</style><style>{cssPortalPasos}</style></>;
+  const irAInicio = () => { try { window.history.replaceState(null, "", window.location.pathname); } catch (_) {} setView("inicio"); };
+
+  if (resultadoBusqueda) return <>{estilos}<ViewPostulacion data={resultadoBusqueda} onVolver={() => setResultadoBusqueda(null)} /><BiggiBubble /></>;
+  if (listaPostulaciones) return (
+    <>{estilos}
+      <div className="portal">
+        <header className="p-top"><span className="bt-logo" role="img" aria-label="Bigticket" /><button type="button" className="p-pill p-pill--out" onClick={() => setListaPostulaciones(null)}>← Volver</button></header>
+        <main className="p-body p-body--narrow">
+          <h1 className="p-h">Tus postulaciones</h1>
+          <p className="p-muted">Selecciona la campaña que quieres consultar</p>
+          {listaPostulaciones.map(l => {
+            const c = campaigns.find(x => x.id === l.campana_id);
+            return (
+              <button key={l.id} type="button" className="p-card" style={{ display: "block", width: "100%", textAlign: "left", cursor: "pointer" }} onClick={() => verPostulacion(l)}>
+                <strong>🚛 {c?.nombre || (l.origen || "Campaña").replace("Campaña: ", "")}</strong>
+                <p className="p-muted">{l.etapa} · {new Date(l.created_at).toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" })}</p>
+              </button>
+            );
+          })}
+        </main>
+      </div>
+    </>
+  );
+
+  return (
+    <>{estilos}
+      {view === "inicio" && <ViewInicioNuevo onMexico={() => setView("campanas")} busqCorreo={busqCorreo} setBusqCorreo={setBusqCorreo}
+        busqDoc={busqDoc} setBusqDoc={setBusqDoc} buscarPostulacion={buscarPostulacion} buscando={buscando} errorBusqueda={errorBusqueda} />}
+      {view === "campanas" && <ViewCampanasNuevo campaigns={campaigns} loading={loading} onCambiar={() => setView("inicio")}
+        onFicha={c => { registrarEvento("campana_clic", { campana_id: c.id }); setCamp(c); setView("ficha"); }} />}
+      {view === "ficha" && camp && <ViewFichaNueva camp={camp} sesion={sesion} onVolver={() => setView("campanas")}
+        onAceptar={a => { setAceptacion(a); setView(sesion.lead?.formularioCompleto ? "otra" : "paso2"); }} />}
+      {view === "paso2" && camp && <ViewPaso2Nuevo camp={camp} aceptacion={aceptacion} onVolver={() => setView("ficha")}
+        onIrADocumentos={t => { try { window.history.replaceState(null, "", "?onboarding=1&lead=" + t); } catch (_) {} setToken(t); setView("docs"); }} />}
+      {view === "docs" && token && <ViewDocumentosNuevo key={token} token={token} onSalir={irAInicio}
+        onListo={l => { setLeadListo(l); setSesion({ lead: { id: l.id, nombre: l.nombre, telefono: l.telefono, constitucion: l.constitucion, formularioCompleto: true }, respuesta: null }); setView("listo"); }} />}
+      {view === "listo" && <ViewListoNuevo lead={leadListo} onInicio={irAInicio}
+        onOtra={() => { if (leadListo) setSesion({ lead: { id: leadListo.id, nombre: leadListo.nombre, telefono: leadListo.telefono, constitucion: leadListo.constitucion, formularioCompleto: true }, respuesta: null }); setView("campanas"); }} />}
+      {view === "otra" && camp && sesion.lead && <ViewOtraCampanaNuevo camp={camp} leadBase={sesion.lead} aceptacion={aceptacion}
+        onVolver={() => setView("ficha")} onEnviada={l => { setLeadListo(l); setView("listo"); }} />}
+      {/* Biggy se mantiene como hoy; en la ficha no va, porque la barra fija ocupa la zona inferior */}
+      {view !== "ficha" && <BiggiBubble paginaPrincipal={view === "inicio"} />}
+    </>
+  );
+}
+
 export default function App() {
   // Detectar URL de propuesta
   const params=new URLSearchParams(window.location.search);
@@ -4643,8 +6381,16 @@ export default function App() {
     return <><style>{css}</style><FeedbackForm onVolver={()=>window.location.href="https://bigticket-portal.vercel.app"}/></>;
   }
   // Detectar URL de onboarding
+  // Links mágicos del flujo nuevo (traen token): ?onboarding=1&lead=<token> y ?lead=<token>
+  if(params.get("lead")&&params.get("propuesta")!=="1"){
+    return <PortalNuevoApp/>;
+  }
   if(params.get("onboarding")==="1"){
     return <><style>{css}</style><OnboardingApp/></>;
+  }
+  // Flujo nuevo de postulación (en prueba): ?nuevo=1. El admin sigue entrando por ?admin=1
+  if(params.get("admin")!=="1" && flujoNuevoActivo()){
+    return <PortalNuevoApp/>;
   }
 
   const [view,setView]=useState("country");
@@ -4654,7 +6400,7 @@ export default function App() {
   const [loading,setLoading]=useState(true);
   const [selectedCamp,setSelectedCamp]=useState(null);
   const [formCamp,setFormCamp]=useState(null);
-  const [showAdmin,setShowAdmin]=useState(false);
+  const [showAdmin,setShowAdmin]=useState(params.get("admin")==="1");
   const [adminAuth,setAdminAuth]=useState(!!sessionStorage.getItem("admin_auth"));
   const [successCodigo,setSuccessCodigo]=useState(null);
   const [busqCorreo,setBusqCorreo]=useState("");

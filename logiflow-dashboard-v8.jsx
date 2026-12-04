@@ -36,7 +36,8 @@ const sb = {
 // ─── CONSTANTES ───────────────────────────────────────────────────────────────
 // VERSION v11 · Alertas reformuladas (por vencer · sin gestión · duplicados)
 // v10 · Stand By Certificaciones + colores corporativos + sin arrastre
-const ETAPAS_PIPELINE = ["Nuevo Lead","Propuesta Enviada","Propuesta Aceptada","Propuesta Rechazada","Proceso Interno de Certificaciones"];
+// v12 · Flujo nuevo del portal: etapa "Docs Parciales" (el prospecto ya cargó al menos un documento)
+const ETAPAS_PIPELINE = ["Nuevo Lead","Propuesta Enviada","Propuesta Aceptada","Docs Parciales","Propuesta Rechazada","Proceso Interno de Certificaciones"];
 const ETAPAS_CIERRE   = ["Stand By Certificaciones","Postulante Aprobado","Postulante No Calificado"];
 const ETAPAS_TODAS    = [...ETAPAS_PIPELINE, ...ETAPAS_CIERRE];
 const ETAPAS_BASE_DATOS = ["Base Datos Leads"]; // leads tibios y fríos
@@ -56,6 +57,7 @@ const TRANSICIONES_MANUALES = {
   "Base Datos Leads":                   ["Propuesta Enviada"],
   "Propuesta Enviada":                  ["Propuesta Aceptada", "Propuesta Rechazada"],
   "Propuesta Aceptada":                 [],
+  "Docs Parciales":                     [],
   "Propuesta Rechazada":                [],
   "Proceso Interno de Certificaciones": [],
   "Stand By Certificaciones":           [],
@@ -64,7 +66,8 @@ const TRANSICIONES_MANUALES = {
 };
 // Explicación que ve el usuario cuando la etapa ya no se toca a mano
 const ETAPA_AUTOMATICA = {
-  "Propuesta Aceptada": "Avanza sola cuando el prospecto complete su postulación (INE, CURP y RFC).",
+  "Propuesta Aceptada": "Avanza sola: pasa a Docs Parciales con el primer documento que carga el prospecto en el portal.",
+  "Docs Parciales": "Avanza sola a Proceso Interno de Certificaciones cuando el prospecto envía todos sus documentos.",
   "Propuesta Rechazada": "Vuelve a Base Datos Leads automáticamente para recontacto.",
   "Proceso Interno de Certificaciones": "La controla el flujo de Certificaciones: sale al quedar Aprobado o Rechazado.",
   "Stand By Certificaciones": "Prospecto válido que aún no se requiere. Certificaciones puede reactivar su flujo en cualquier momento.",
@@ -87,6 +90,7 @@ const ETAPA_CFG = {
   "Base Datos Leads":                    { color:"#7d8fa9", icon:"🗃" },
   "Propuesta Enviada":                   { color:"#F47B20", icon:"📄" },
   "Propuesta Aceptada":                  { color:"#1a3a6b", icon:"✓" },
+  "Docs Parciales":                      { color:"#F47B20", icon:"📎" },
   "Propuesta Rechazada":                 { color:"#9aa5b1", icon:"—" },
   "Proceso Interno de Certificaciones":  { color:"#F47B20", icon:"📋" },
   "Stand By Certificaciones":            { color:"#F47B20", icon:"⏸" },
@@ -772,6 +776,13 @@ const LeadCard = ({ lead, onSelect }) => {
       </div>
       <div style={{marginBottom:6}}><CanalTag canal={lead.canal}/></div>
       {lead.volumen&&<div style={{fontSize:10,color:"#555555"}}>📦 {lead.volumen}</div>}
+      {lead.docs_total>0&&!["Proceso Interno de Certificaciones","Postulante Aprobado"].includes(lead.etapa)&&(
+        <div style={{fontSize:10,fontWeight:700,color:lead.docs_cargados>=lead.docs_total?"#17704A":"#B5520B"}}>📎 Documentos {lead.docs_cargados||0} de {lead.docs_total}</div>
+      )}
+      {lead.motivo_no_calificado&&<div style={{fontSize:10,color:"#555555"}}>Motivo: {lead.motivo_no_calificado}</div>}
+      {lead.wa_no_entregado&&(
+        <div style={{display:"inline-block",marginTop:4,padding:"2px 6px",background:"#FDECEA",color:"#C0392B",borderRadius:5,fontSize:9,fontWeight:800}}>⚠ WhatsApp no entregado</div>
+      )}
       <div style={{fontSize:10,color:"#aaaaaa",marginTop:3}}>⏱ {formatFecha(lead.updated_at)}</div>
       {lead.clasificacion&&(
         <div style={{marginTop:6}}>
@@ -1702,7 +1713,7 @@ const KPIsCampanaView = ({ leads }) => {
   );
 
   const pct=(n)=>total>0?Math.round((n/total)*100):0;
-  const propAceptadas=leadsFiltered.filter(l=>["Propuesta Aceptada","Proceso Interno de Certificaciones","Postulante Aprobado","Postulante No Calificado"].includes(norm(l.etapa))).length;
+  const propAceptadas=leadsFiltered.filter(l=>["Propuesta Aceptada","Docs Parciales","Proceso Interno de Certificaciones","Postulante Aprobado","Postulante No Calificado"].includes(norm(l.etapa))).length;
   const propRechazadas=leadsFiltered.filter(l=>norm(l.etapa)==="Propuesta Rechazada").length;
   const contratosFirmados=leadsFiltered.filter(l=>norm(l.etapa)==="Postulante Aprobado").length;
   const contratosNoFirmados=leadsFiltered.filter(l=>norm(l.etapa)==="Postulante No Calificado").length;
@@ -1867,11 +1878,11 @@ const EmbudoView = ({ leads }) => {
   const preCalif     = leadsFiltered.filter(l => {
     const e = norm(l.etapa);
     return (l.clasificacion||"").toLowerCase().includes("caliente") ||
-      ["Propuesta Enviada","Propuesta Aceptada","Propuesta Rechazada","Postulante Aprobado","Postulante No Calificado"].includes(e);
+      ["Propuesta Enviada","Propuesta Aceptada","Docs Parciales","Propuesta Rechazada","Postulante Aprobado","Postulante No Calificado"].includes(e);
   }).length;
   const potenciales  = leadsFiltered.filter(l => {
     const e = norm(l.etapa);
-    return ["Propuesta Aceptada","Postulante Aprobado","Postulante No Calificado"].includes(e);
+    return ["Propuesta Aceptada","Docs Parciales","Postulante Aprobado","Postulante No Calificado"].includes(e);
   }).length;
   const validacion   = leadsFiltered.filter(l => {
     const e = norm(l.etapa);
@@ -2381,7 +2392,7 @@ const TablaLeads = ({ leads, onSelect }) => (
 // Los umbrales están alineados con la política de barrido: a los 10 días sin
 // avanzar, el lead vuelve a Base Datos Leads. Por eso se avisa ANTES (día 8),
 // para tener margen de rescate.
-const ETAPAS_MONITOR = ["Nuevo Lead", "Propuesta Enviada", "Propuesta Aceptada"];
+const ETAPAS_MONITOR = ["Nuevo Lead", "Propuesta Enviada", "Propuesta Aceptada", "Docs Parciales"];
 const DIAS_BARRIDO     = 10;   // debe coincidir con el barrido a Base Datos
 const DIAS_POR_VENCER  = 8;    // aviso con 2 días de margen
 const HORAS_SIN_GESTION = 72;  // 3 días sin ninguna interacción
@@ -2657,9 +2668,25 @@ export default function App() {
         ["Teléfono",                 l => l.telefono ?? "",                                              16],
         ["Email",                    l => l.email ?? "",                                                 28],
         ["País",                     l => l.pais ?? "",                                                  12],
-        ["Región / Estado",          l => l.region_estado ?? "",                                         18],
+        ["Región / Estado · CEDIS / SVC", l => l.region_estado ?? "",                                    22],
         ["Zona",                     l => l.zona ?? "",                                                  14],
         ["Canal / Fuente",           l => l.fuente_contacto || l.canal || "",                            16],
+        ["CURP",                     l => l.curp ?? "",                                                  20],
+        ["Motivo No Calificado",     l => l.motivo_no_calificado ?? "",                                  20],
+        ["Resp. Tipo de Unidad",     l => l.resp_tipo_unidad ?? "",                                      22],
+        ["Resp. Unidad Disponible",  l => l.resp_disponible === "si" ? "Sí" : l.resp_disponible === "no" ? "No" : (l.resp_disponible ?? ""), 14],
+        ["Resp. Factura",            l => l.resp_factura === "si" ? "Sí" : l.resp_factura === "no" ? "No" : (l.resp_factura ?? ""), 12],
+        ["Constitución",             l => l.constitucion === "fisica" ? "Persona física" : l.constitucion === "moral" ? "Persona moral" : "", 16],
+        ["Razón Social",             l => l.razon_social ?? "",                                          24],
+        ["RFC Empresa",              l => l.rfc_empresa ?? "",                                           16],
+        ["Cantidad de Vehículos",    l => l.cantidad_vehiculos ?? "",                                    12],
+        ["Será el Conductor",        l => si_no(l.es_conductor),                                          12],
+        ["Documentos Cargados",      l => l.docs_total ? `${l.docs_cargados || 0} de ${l.docs_total}` : "", 14],
+        ["WhatsApp No Entregado",    l => l.wa_no_entregado ? "Sí" : "",                                  14],
+        ["Propuesta Aceptada (fecha)", l => fmt(l.propuesta_aceptada_at),                                18],
+        ["Versión de Propuesta",     l => l.propuesta_version_aceptada ?? "",                             12],
+        ["Aviso de Privacidad (fecha)", l => fmt(l.privacidad_aceptada_at),                              18],
+        ["Última Actividad Portal",  l => fmt(l.ultima_actividad_at),                                    18],
         ["Score",                    l => l.score ?? "",                                                  8],
         ["Razones del Score",        l => l.razones_score ?? "",                                         36],
         ["Clasificación",            l => l.clasificacion ?? "",                                         16],
