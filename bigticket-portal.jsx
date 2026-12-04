@@ -527,8 +527,9 @@ function normalizarTelefono(tel, pais) {
   if (!d) return null;
   if (pais === "México") {
     if (d.length === 10) return "+521" + d;
+    if (d.length === 11) return "+52" + d;          // números de 11 dígitos (pedido dic-2026)
     if (d.length === 12 && d.startsWith("52")) return "+521" + d.slice(2);
-    if (d.length === 13 && d.startsWith("521")) return "+" + d;
+    if (d.length === 13 && d.startsWith("52")) return "+" + d;
     return null;
   }
   if (pais === "Chile") {
@@ -543,16 +544,16 @@ function normalizarTelefono(tel, pais) {
 // Guarda en el estado únicamente los dígitos del celular; el prefijo se agrega al guardar (normalizarTelefono).
 function CampoTelefono({ pais, value, onChange }) {
   const mx = pais === "México";
-  const largo = mx ? 10 : 9;
+  const largo = mx ? 11 : 9;   // México: 10 u 11 dígitos
   const limpiar = (txt) => {
     let d = String(txt || "").replace(/\D/g, "");
     // Si pegan el número completo con código de país, se lo quitamos
     if (mx && d.length === 13 && d.startsWith("521")) d = d.slice(3);
-    else if (mx && d.length === 12 && d.startsWith("52")) d = d.slice(2);
+    else if (mx && (d.length === 12 || d.length === 13) && d.startsWith("52")) d = d.slice(2);
     else if (!mx && d.length === 11 && d.startsWith("56")) d = d.slice(2);
     return d.slice(0, largo);
   };
-  const completo = (value || "").length === largo;
+  const completo = mx ? [10, 11].includes((value || "").length) : (value || "").length === largo;
   return (
     <div>
       <div style={{display:"flex",alignItems:"stretch"}}>
@@ -561,11 +562,11 @@ function CampoTelefono({ pais, value, onChange }) {
         </span>
         <input value={value || ""} inputMode="numeric" autoComplete="tel-national"
           onChange={e=>onChange(limpiar(e.target.value))}
-          placeholder={mx ? "Celular de 10 dígitos" : "Celular de 9 dígitos"}
+          placeholder={mx ? "Celular de 10 u 11 dígitos" : "Celular de 9 dígitos"}
           style={{flex:1,minWidth:0,borderRadius:"0 8px 8px 0"}}/>
       </div>
       <span style={{fontSize:11,color:completo?"#166534":"#888",marginTop:3,display:"block"}}>
-        {(value || "").length}/{largo} dígitos{completo ? " ✓" : ""}
+        {(value || "").length}{mx ? "" : "/" + largo} dígitos{completo ? " ✓" : ""}
       </span>
     </div>
   );
@@ -601,7 +602,7 @@ function ViewForm({ camp, canal, op, onBack, onSuccess }) {
     const errs={};
     if(!form.nombre.trim())          errs.nombre="Campo obligatorio";
     if(!form.telefono.trim()) errs.telefono="Campo obligatorio";
-    else if(!normalizarTelefono(form.telefono,form.pais_form||op)) errs.telefono=(form.pais_form||op)==="México"?"Número inválido: ingresa tu celular de 10 dígitos":"Número inválido: ingresa tu celular de 9 dígitos";
+    else if(!normalizarTelefono(form.telefono,form.pais_form||op)) errs.telefono=(form.pais_form||op)==="México"?"Número inválido: ingresa tu celular de 10 u 11 dígitos":"Número inválido: ingresa tu celular de 9 dígitos";
     if(!form.email.trim())           errs.email="Campo obligatorio";
     if(!form.region_estado)          errs.region_estado="Campo obligatorio";
     if(!form.fuente_contacto)        errs.fuente_contacto="Campo obligatorio";
@@ -3522,6 +3523,14 @@ function OnboardingLogin({ onIngresar, onVolver }) {
       setCargando(false);return;
     }
 
+    // Lead del flujo nuevo (ya eligió persona física o moral): va directo a su pantalla de documentos
+    const nuevoFlujo=data.find(d=>["Propuesta Aceptada","Docs Parciales"].includes(d.etapa)&&d.constitucion);
+    if(nuevoFlujo){
+      const tk=generarToken();
+      await sb.from("leads").update({token_link:tk,token_vence:new Date(Date.now()+7*86400000).toISOString()}).eq("id",nuevoFlujo.id);
+      window.location.href="?onboarding=1&lead="+tk;
+      return;
+    }
     // Buscar leads con etapa válida para onboarding
     const validos=data.filter(d=>["Propuesta Aceptada","Contrato Firmado","Contrato No Firmado","Onboarding Pendiente","Entrevistas y Validaciones","Postulante Aprobado","Postulante No Calificado"].includes(d.etapa));
     if(validos.length===0){
@@ -4655,9 +4664,21 @@ function ViewPropuesta() {
 // Para abrirlo a todos los prospectos: FLUJO_NUEVO_PARA_TODOS = true.
 // El admin se abre con ?admin=1.
 // ═══════════════════════════════════════════════════════════════════════════════
-const FLUJO_NUEVO_PARA_TODOS = false;
+const FLUJO_NUEVO_PARA_TODOS = true;   // productivo desde el 4-dic-2026
 // Avisos a personas reales (correos al equipo, WhatsApp a prospectos): apagados mientras se prueba
-const AVISOS_FLUJO_NUEVO = false;
+const AVISOS_FLUJO_NUEVO = true;
+// Envío del link para subir documentos: reutiliza el flujo de n8n "invitacion-onboarding" del portal anterior
+// (hasta tener las plantillas nuevas aprobadas en Meta)
+function enviarLinkDocumentos({ lead_id, nombre, telefono, codigo_postulacion, campana_nombre, token }) {
+  if (!AVISOS_FLUJO_NUEVO || !telefono || !token) return;
+  try {
+    fetch("https://bigticket2026.app.n8n.cloud/webhook/invitacion-onboarding", {
+      method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lead_id, nombre, telefono, codigo_postulacion, campana_nombre: campana_nombre || "",
+        link_onboarding: "https://bigticket-portal.vercel.app?onboarding=1&lead=" + token, pais: "México" }),
+    }).catch(() => {});
+  } catch (_) {}
+}
 
 const LOGO_PORTAL = "data:image/png;base64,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";
 
@@ -4936,10 +4957,21 @@ function ViewInicioNuevo({ onMexico, busqCorreo, setBusqCorreo, busqDoc, setBusq
 
   const pedirLink = async (e) => {
     e.preventDefault();
-    if (wa.length !== 10) { setMsg({ texto: "Escribe tu celular de 10 dígitos.", error: true }); return; }
+    if (wa.length !== 10 && wa.length !== 11) { setMsg({ texto: "Escribe tu celular de 10 u 11 dígitos.", error: true }); return; }
     setEnviando(true);
-    // El envío del link lo hace el proceso de mensajes (paso 7). Por ahora queda registrada la solicitud.
-    await registrarEvento("link_solicitado", { datos: { telefono: normalizarTelefono(wa, "México") } });
+    const telefono = normalizarTelefono(wa, "México");
+    await registrarEvento("link_solicitado", { datos: { telefono } });
+    try {
+      // La postulación en curso más reciente de ese número; genera un link nuevo e invalida el anterior
+      const { data } = await sb.from("leads").select("id,nombre,telefono,codigo_postulacion,origen,etapa")
+        .eq("telefono", telefono).in("etapa", ["Propuesta Aceptada", "Docs Parciales"]).order("created_at", { ascending: false }).limit(1);
+      const l = data && data[0];
+      if (l) {
+        const token = generarToken();
+        await sb.from("leads").update({ token_link: token, token_vence: new Date(Date.now() + 7 * 86400000).toISOString() }).eq("id", l.id);
+        enviarLinkDocumentos({ lead_id: l.id, nombre: l.nombre, telefono: l.telefono, codigo_postulacion: l.codigo_postulacion, campana_nombre: (l.origen || "").replace("Campaña: ", ""), token });
+      }
+    } catch (_) {}
     setEnviando(false);
     // Mismo aviso exista o no la postulación: no revela si el número está registrado
     setMsg({ texto: "Si tu número tiene una postulación en curso, el link te llega en un minuto.", error: false });
@@ -4989,9 +5021,9 @@ function ViewInicioNuevo({ onMexico, busqCorreo, setBusqCorreo, busqDoc, setBusq
           <form noValidate onSubmit={pedirLink}>
             <div className="p-phone">
               <span>MX +52</span>
-              <input className={"p-in" + (msg?.error ? " is-error" : "")} type="tel" inputMode="numeric" maxLength={10}
-                autoComplete="tel-national" placeholder="Celular de 10 dígitos" aria-label="Teléfono WhatsApp" aria-describedby="msg-link"
-                value={wa} onChange={e => { setWa(e.target.value.replace(/\D/g, "").slice(0, 10)); if (msg?.error) setMsg(null); }} />
+              <input className={"p-in" + (msg?.error ? " is-error" : "")} type="tel" inputMode="numeric" maxLength={11}
+                autoComplete="tel-national" placeholder="Celular de 10 u 11 dígitos" aria-label="Teléfono WhatsApp" aria-describedby="msg-link"
+                value={wa} onChange={e => { setWa(e.target.value.replace(/\D/g, "").slice(0, 11)); if (msg?.error) setMsg(null); }} />
             </div>
             <button type="submit" className="p-btn p-btn--navy" disabled={enviando || espera > 0}>{textoBoton}</button>
             {msg && <p className={"p-msg" + (msg.error ? " is-error" : "")} id="msg-link" role="status">{msg.texto}</p>}
@@ -5104,7 +5136,7 @@ function ViewFichaNueva({ camp, sesion, onVolver, onAceptar, onLeadActualizado }
     const nombre = dNombre.trim();
     const pregunta = dPregunta.trim();
     if (!lead && !nombre) return setDError({ campo: "nombre", texto: "Escribe tu nombre." });
-    if (!lead && dTel.length !== 10) return setDError({ campo: "tel", texto: "Escribe tu celular de 10 dígitos." });
+    if (!lead && dTel.length !== 10 && dTel.length !== 11) return setDError({ campo: "tel", texto: "Escribe tu celular de 10 u 11 dígitos." });
     if (pregunta.length < 5) return setDError({ campo: "pregunta", texto: "Escribe tu pregunta." });
     if (!lead && !dPriv) return setDError({ campo: "priv", texto: "Acepta el aviso de privacidad para enviar tu pregunta." });
     setDError(null);
@@ -5276,9 +5308,9 @@ function ViewFichaNueva({ camp, sesion, onVolver, onAceptar, onLeadActualizado }
                 <div className="p-field">
                   <label htmlFor="in-tel">Teléfono WhatsApp *</label>
                   <div className="p-phone"><span>MX +52</span>
-                    <input className={"p-in" + (dError?.campo === "tel" ? " is-error" : "")} id="in-tel" type="tel" inputMode="numeric" maxLength={10}
-                      autoComplete="tel-national" placeholder="Celular de 10 dígitos"
-                      value={dTel} onChange={e => { setDTel(e.target.value.replace(/\D/g, "").slice(0, 10)); setDError(null); }} />
+                    <input className={"p-in" + (dError?.campo === "tel" ? " is-error" : "")} id="in-tel" type="tel" inputMode="numeric" maxLength={11}
+                      autoComplete="tel-national" placeholder="Celular de 10 u 11 dígitos"
+                      value={dTel} onChange={e => { setDTel(e.target.value.replace(/\D/g, "").slice(0, 11)); setDError(null); }} />
                   </div>
                 </div>
               </>}
@@ -5410,13 +5442,19 @@ const REGLAS_PORTAL = {
   curp: { ok: v => /^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/.test(v), msg: "Revisa la CURP: son 18 caracteres." },
   rfc: { ok: v => /^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(v), msg: "Revisa el RFC: son 13 caracteres." },
   rfcEmpresa: { ok: v => /^[A-ZÑ&]{3}\d{6}[A-Z0-9]{3}$/.test(v), msg: "Revisa el RFC: son 12 caracteres." },
-  tel: { ok: v => /^\d{10}$/.test(v), msg: "Escribe tu celular de 10 dígitos." },
+  tel: { ok: v => /^\d{10,11}$/.test(v), msg: "Escribe tu celular de 10 u 11 dígitos." },
   correo: { ok: v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), msg: "Escribe un correo válido." },
   entero: { ok: v => /^[1-9]\d{0,2}$/.test(v), msg: "Indica cuántos vehículos presentarás." },
 };
 const soloDigitos = (v, n) => String(v || "").replace(/\D/g, "").slice(0, n);
 const soloClave = (v, n) => String(v || "").toUpperCase().replace(/[^A-ZÑ&0-9]/g, "").slice(0, n);
-const diezDigitos = tel => String(tel || "").replace(/\D/g, "").slice(-10);
+// Número local a partir del guardado (+521 + 10 dígitos, o +52 + 11 dígitos)
+const diezDigitos = tel => {
+  const d = String(tel || "").replace(/\D/g, "");
+  if (d.length === 13 && d.startsWith("521")) return d.slice(3);
+  if ((d.length === 12 || d.length === 13) && d.startsWith("52")) return d.slice(2);
+  return d.slice(-11);
+};
 const svcDe = c => c?.codigo_svc || ((c?.nombre || "").match(/\b([A-Z]{2,5}\d{1,3})\b/) || [])[1] || c?.nombre || "";
 const localidadDe = c => [c?.codigo_svc, c?.zona].filter(Boolean).join(" | ") || c?.nombre || "";
 
@@ -5476,9 +5514,9 @@ function CampoPortal({ id, label, pre, lock, error, hint, children }) {
 function TelPortal({ id, value, onChange, error, pre, onBlur }) {
   return (
     <div className="p-phone"><span>MX +52</span>
-      <input className={"p-in" + (pre ? " is-pre" : "") + (error ? " is-error" : "")} id={id} type="tel" inputMode="numeric" maxLength={10}
-        autoComplete="tel-national" placeholder="Celular de 10 dígitos" value={value} onBlur={onBlur}
-        onChange={e => onChange(soloDigitos(e.target.value, 10))} />
+      <input className={"p-in" + (pre ? " is-pre" : "") + (error ? " is-error" : "")} id={id} type="tel" inputMode="numeric" maxLength={11}
+        autoComplete="tel-national" placeholder="Celular de 10 u 11 dígitos" value={value} onBlur={onBlur}
+        onChange={e => onChange(soloDigitos(e.target.value, 11))} />
     </div>
   );
 }
@@ -5498,8 +5536,8 @@ function ViewPaso2Nuevo({ camp, aceptacion, onVolver, onIrADocumentos }) {
   const [resp, setResp] = useState({});
   const [constitucion, setConstitucion] = useState("");
   const contacto = leerSesionJSON("bt_contacto") || {};
-  const [f, setF] = useState({ nombres: contacto.nombre || "", apellidos: "", curp: "", tel: soloDigitos(contacto.whatsapp, 10), correo: "",
-    razon: "", rfcEmp: "", mNombres: "", mApellidos: "", mCurp: "", mTel: "", mCorreo: "", nNombres: contacto.nombre || "", nTel: soloDigitos(contacto.whatsapp, 10) });
+  const [f, setF] = useState({ nombres: contacto.nombre || "", apellidos: "", curp: "", tel: soloDigitos(contacto.whatsapp, 11), correo: "",
+    razon: "", rfcEmp: "", mNombres: "", mApellidos: "", mCurp: "", mTel: "", mCorreo: "", nNombres: contacto.nombre || "", nTel: soloDigitos(contacto.whatsapp, 11) });
   const [priv, setPriv] = useState(false);
   const [errores, setErrores] = useState({});
   const [msgEnvio, setMsgEnvio] = useState("");
@@ -5637,7 +5675,8 @@ function ViewPaso2Nuevo({ camp, aceptacion, onVolver, onIrADocumentos }) {
         try { await sb.from("postulaciones").insert({ campana_id: camp.id, lead_id: leadId, tipo: "campaña", canal: leerCanalSesion(), pais: "México", score_calculado: score, respuestas: r }); } catch (_) {}
         await guardarRespuestasDetalle(leadId, camp, visiblesVars, r);
         registrarEvento("paso2_enviado", { campana_id: camp.id, lead_id: leadId, datos: { constitucion } });
-        // Mensaje 1 "Confirmación" con el link mágico: lo envía el proceso de mensajes (apagado mientras se prueba)
+        // Link para volver a sus documentos por WhatsApp
+        enviarLinkDocumentos({ lead_id: leadId, nombre: `${p.nombres} ${p.apellidos}`.trim(), telefono, codigo_postulacion: codigo, campana_nombre: camp.nombre, token });
         onIrADocumentos(token);
       }
     } catch (err) {
@@ -5711,7 +5750,7 @@ function ViewPaso2Nuevo({ camp, aceptacion, onVolver, onIrADocumentos }) {
                 <CampoPortal id="f-nombres" label="Nombre(s) *" error={E.nombres}><input className={inClass("nombres")} id="f-nombres" placeholder="Tu nombre" autoComplete="given-name" value={f.nombres} onChange={e => upd("nombres", e.target.value)} /></CampoPortal>
                 <CampoPortal id="f-apellidos" label="Apellidos *" error={E.apellidos}><input className={inClass("apellidos")} id="f-apellidos" placeholder="Tus apellidos" autoComplete="family-name" value={f.apellidos} onChange={e => upd("apellidos", e.target.value)} /></CampoPortal>
                 <CampoPortal id="f-curp" label="CURP *" error={E.curp} hint={`${f.curp.length}/18 caracteres`}><input className={inClass("curp")} id="f-curp" placeholder="Ej: ABCD123456HDFXXX00" maxLength={18} autoComplete="off" autoCapitalize="characters" value={f.curp} onChange={e => upd("curp", soloClave(e.target.value, 18))} /></CampoPortal>
-                <CampoPortal id="f-tel" label="Teléfono WhatsApp *" error={E.tel} hint={`${f.tel.length}/10 dígitos`}><TelPortal id="f-tel" value={f.tel} error={E.tel} onChange={v => upd("tel", v)} /></CampoPortal>
+                <CampoPortal id="f-tel" label="Teléfono WhatsApp *" error={E.tel} hint={`${f.tel.length} dígitos`}><TelPortal id="f-tel" value={f.tel} error={E.tel} onChange={v => upd("tel", v)} /></CampoPortal>
                 <CampoPortal id="f-correo" label="Correo electrónico *" error={E.correo}><input className={inClass("correo")} id="f-correo" type="email" placeholder="correo@..." autoComplete="email" value={f.correo} onChange={e => upd("correo", e.target.value)} /></CampoPortal>
               </div>
               <p className="p-info"><span className="p-i" aria-hidden="true">i</span>Si serás el conductor, subirás tu licencia de conducir en el siguiente paso.</p>
@@ -5731,7 +5770,7 @@ function ViewPaso2Nuevo({ camp, aceptacion, onVolver, onIrADocumentos }) {
                 <CampoPortal id="m-nombres" label="Nombre(s) *" error={E.mNombres}><input className={inClass("mNombres")} id="m-nombres" placeholder="Nombre del representante" autoComplete="given-name" value={f.mNombres} onChange={e => upd("mNombres", e.target.value)} /></CampoPortal>
                 <CampoPortal id="m-apellidos" label="Apellidos *" error={E.mApellidos}><input className={inClass("mApellidos")} id="m-apellidos" placeholder="Apellidos del representante" autoComplete="family-name" value={f.mApellidos} onChange={e => upd("mApellidos", e.target.value)} /></CampoPortal>
                 <CampoPortal id="m-curp" label="CURP *" error={E.mCurp} hint={`${f.mCurp.length}/18 caracteres`}><input className={inClass("mCurp")} id="m-curp" placeholder="Ej: ABCD123456HDFXXX00" maxLength={18} autoComplete="off" autoCapitalize="characters" value={f.mCurp} onChange={e => upd("mCurp", soloClave(e.target.value, 18))} /></CampoPortal>
-                <CampoPortal id="m-tel" label="Teléfono WhatsApp *" error={E.mTel} hint={`${f.mTel.length}/10 dígitos`}><TelPortal id="m-tel" value={f.mTel} error={E.mTel} onChange={v => upd("mTel", v)} /></CampoPortal>
+                <CampoPortal id="m-tel" label="Teléfono WhatsApp *" error={E.mTel} hint={`${f.mTel.length} dígitos`}><TelPortal id="m-tel" value={f.mTel} error={E.mTel} onChange={v => upd("mTel", v)} /></CampoPortal>
                 <CampoPortal id="m-correo" label="Correo electrónico *" error={E.mCorreo}><input className={inClass("mCorreo")} id="m-correo" type="email" placeholder="correo@..." autoComplete="email" value={f.mCorreo} onChange={e => upd("mCorreo", e.target.value)} /></CampoPortal>
               </div>
             </section>
@@ -5745,7 +5784,7 @@ function ViewPaso2Nuevo({ camp, aceptacion, onVolver, onIrADocumentos }) {
                 : "Esta operación requiere facturar. Déjanos tu nombre y tu WhatsApp para registrar tu interés en futuras oportunidades que permitan ingreso sin capacidad de facturar."}</p>
               <div className="p-grid2">
                 <CampoPortal id="n-nombres" label="Nombre(s) *" error={E.nNombres}><input className={inClass("nNombres")} id="n-nombres" placeholder="Tu nombre" autoComplete="given-name" value={f.nNombres} onChange={e => upd("nNombres", e.target.value)} /></CampoPortal>
-                <CampoPortal id="n-tel" label="Teléfono WhatsApp *" error={E.nTel} hint={`${f.nTel.length}/10 dígitos`}><TelPortal id="n-tel" value={f.nTel} error={E.nTel} onChange={v => upd("nTel", v)} /></CampoPortal>
+                <CampoPortal id="n-tel" label="Teléfono WhatsApp *" error={E.nTel} hint={`${f.nTel.length} dígitos`}><TelPortal id="n-tel" value={f.nTel} error={E.nTel} onChange={v => upd("nTel", v)} /></CampoPortal>
                 <div className="p-field"><span className="p-lab">Campaña a la que postulaste<span className="p-tagp">Precargado</span></span><input className="p-in is-lock" value={camp.nombre} readOnly aria-label="Campaña a la que postulaste" /></div>
                 <div className="p-field"><span className="p-lab">Localidad de interés (CEDIS / SVC)<span className="p-tagp">Precargado</span></span><input className="p-in is-lock" value={localidad} readOnly aria-label="Localidad de interés" /></div>
               </div>
@@ -5847,7 +5886,7 @@ function ViewDocumentosNuevo({ token, onListo, onSalir }) {
     rfc: v => [{ rfc: v }, null],
     rfcEmpresa: v => [{ rfc_empresa: v }, { rfc_empresa: v }],
     // Si corrige su WhatsApp se quita la marca "WhatsApp no entregado" y se reanudan los recordatorios
-    tel: v => v.length === 10 ? [{ telefono: normalizarTelefono(v, "México") }, { telefono: normalizarTelefono(v, "México"), wa_no_entregado: false }] : [null, null],
+    tel: v => (v.length === 10 || v.length === 11) ? [{ telefono: normalizarTelefono(v, "México") }, { telefono: normalizarTelefono(v, "México"), wa_no_entregado: false }] : [null, null],
     correo: v => [{ email: v.toLowerCase() }, { email: v.toLowerCase() }],
     licencia: v => [{ licencia: v }, null],
   };
@@ -5968,11 +6007,22 @@ function ViewDocumentosNuevo({ token, onListo, onSalir }) {
         cantidad_vehiculos: parseInt(d.cantidad), es_conductor: !moral && !!d.esConductor });
       await registrarCambioEtapa(lead.id, lead.etapa, nueva);
       registrarEvento("formulario_completo", { campana_id: lead.campana_id, lead_id: lead.id });
-      // Entrega a BRAIN y mensaje 7 "Formulario completo": apagados mientras se prueba
+      // Entrega a Certificación: los mismos avisos de n8n que enviaba el formulario anterior, con los mismos campos
       if (AVISOS_FLUJO_NUEVO) {
-        const cuerpo = { pais: "México", lead_id: lead.id, codigo_postulacion: lead.codigo_postulacion, campana_nombre: lead.origen || "", nombre: lead.nombre, telefono };
+        const nombreCompleto = `${d.nombres.trim()} ${d.apellidos.trim()}`.trim();
+        const cuerpo = {
+          pais: "México", lead_id: lead.id, codigo_postulacion: lead.codigo_postulacion, puesto: "Propietario",
+          tipos_vehiculo: d.tipoVehiculo ? [d.tipoVehiculo] : [], nombre: d.nombres.trim(), apellidos: d.apellidos.trim(),
+          rut: d.ine.trim(), curp: d.curp, rfc: moral ? d.rfcEmpresa : d.rfc, licencia: !moral && d.esConductor ? d.licencia.trim() : "",
+          telefono, email: d.correo.trim().toLowerCase(), localidad: d.localidad, colonia: "",
+          url_ine: docs.ine_frente?.url || "", url_curp: docs.curp?.url || "", url_rfc: docs.rfc?.url || docs.rfc_representante?.url || "",
+          url_licencia: docs.licencia?.url || "", url_vehiculo: "", acepta_privacidad: true, completado: true, completado_at: ahora,
+          constitucion: lead.constitucion, razon_social: lead.razon_social || "", rfc_empresa: moral ? d.rfcEmpresa : "",
+          cantidad_vehiculos: parseInt(d.cantidad), documentos: docs, campana_nombre: lead.origen || "",
+        };
         fetch("https://bigticket2026.app.n8n.cloud/webhook/onboarding-completado", { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => {});
-        fetch("https://bigticket2026.app.n8n.cloud/webhook/nboarding-completado-v2", { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => {});
+        fetch("https://bigticket2026.app.n8n.cloud/webhook/nboarding-completado-v2", { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lead_id: lead.id, nombre: nombreCompleto, telefono, pais: "México", url_vehiculo: "" }) }).catch(() => {});
       }
       onListo({ ...lead, etapa: nueva, onboarding_completado: true });
     } catch (_) {
